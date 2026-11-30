@@ -88,18 +88,7 @@ models:
     ollama_model: "gemma4:26b-a4b-it-q4_K_M"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 32768
-  # The same Gemma 4 files under the names their GGUF metadata gives them. llama.cpp
-  # can't load Ollama's gemma4 format; the 31b and 26b-a4b files are served above (via
-  # Ollama) under their gemma4-<size>-it-<quant> names, so these aren't served at all.
-  gemma4-31.3b-q4_k_m:
-    skip: true
-  gemma4-31.3b-q8_0:
-    skip: true
-  gemma4-25.8b-q8_0:
-    skip: true
-  gemma4-25.8b-q4_k_m:
-    skip: true
-  # e4b and e2b have no other name; route them to Ollama under these.
+  # e4b and e2b, routed to Ollama under the names their GGUF metadata gives them.
   gemma4-8.0b-q4_k_m:
     backend: ollama
     ollama_model: "gemma4:e4b"

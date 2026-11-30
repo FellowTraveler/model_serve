@@ -145,6 +145,14 @@ MODELS_DIR="${MODELS_DIR/#\~/$HOME}"  # Expand ~
 mkdir -p "$MODELS_DIR"
 echo "✓ Models directory: $MODELS_DIR"
 
+# gguf-radar: security scanner for downloaded models (./model pull and ./model scan).
+# Installed from the exact reviewed commit, as its own uv tool.
+GGUF_RADAR_SOURCE="${GGUF_RADAR_SOURCE:-git+https://github.com/Root0ne/gguf-radar@9145f17565cd0a8b633e6179d1f275ec989c5432}"
+echo ""
+echo "Installing gguf-radar from $GGUF_RADAR_SOURCE..."
+uv tool install --force "$GGUF_RADAR_SOURCE"
+echo "✓ gguf-radar: $(gguf-radar --version 2>/dev/null)"
+
 echo ""
 echo "=== Installation Complete ==="
 echo ""
@@ -161,3 +169,4 @@ echo "Usage:"
 echo "  ./model pull <name>    Pull a model"
 echo "  ./model list [filter]  List models"
 echo "  ./model rm <name>      Remove a model"
+echo "  ./model scan [filter]  Security-scan models with gguf-radar"
