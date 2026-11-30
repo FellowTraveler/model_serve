@@ -26,6 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ./model names [filter]  # Show Ollama → llama-swap name mapping (important: names differ)
 ./model show <filter>   # Show full generated config for matching models
 ./model sync            # Regenerate config.yaml without restarting
+./model scan [filter]   # Security-scan models with gguf-radar (pull/update scan automatically)
 
 # Tests
 cd /Users/au/src/model_serve
@@ -63,7 +64,17 @@ Client (port 5846)
 - `custom_models.yaml` — per-model overrides merged into `config.yaml` (sampler_args, ctx_size, ttl, backend, base_model, etc.)
 - `harmony_models.yaml` — list of model names that require Harmony encoding (checked at startup)
 - `lm-studio-ollama-bridge/` — Go submodule; creates symlinks from Ollama blob store into `MODELS_DIR`
+- `bridge_exclude.yaml` + `bridge_exclude.py` — models the bridge must not link (passed as `--exclude`): `ollama_only` (Ollama's own GGUF variant, which llama.cpp and LM Studio reject) and `quarantined` (didn't scan clean)
+- `model_scan.py` — gguf-radar security scan of downloaded models; `./model pull`/`update` scan before linking and quarantine anything not clean
 - `ollama_fixes/` + `ollama_fixes.py` — Modelfile fixes (`FROM <model name>` + overrides) for Ollama models whose upstream template/stops are broken (empty `ollama run` replies). `./model pull`/`update` re-apply a model's fix after pulling; `./model sync` re-applies fixes to any broken model and warns about broken models with no fix file
+
+## Storing Each Model Once
+
+One copy of every model file, shared by every engine that can read it. See README "Storing Each Model Once" for the full rules. In short:
+- Pull standard GGUFs through Ollama (`./model pull hf.co/<org>/<repo>:<quant>`). The bridge links them for llama-swap and LM Studio.
+- Ollama-library tags in Ollama's own variant go in `bridge_exclude.yaml` `ollama_only`, and are served via `backend: ollama` routes.
+- LM Studio's home is `~/.cache/lm-studio` (`MODELS_DIR`). Its GGUF downloads are served by llama-swap. Never `ollama create` from them, which makes a second copy.
+- MLX models are linked between the Hugging Face cache and `MODELS_DIR/<publisher>/<model>/`.
 
 ## Model Names vs Config Names
 

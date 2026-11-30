@@ -88,8 +88,12 @@ The Harmony proxy listens on port 5846 by default - this is the client-facing en
 ### Model Management
 
 ```bash
-# Pull a new model (auto-syncs config)
+# Pull a new model: security-scans it with gguf-radar, then syncs config
 ./model pull gemma3:27b
+
+# Security-scan models with gguf-radar (all models and LM Studio downloads, or Ollama names matching a filter)
+./model scan
+./model scan gemma3
 
 # Remove a model
 ./model rm gemma3:27b
@@ -201,13 +205,53 @@ The bridge syncs Ollama models to `MODELS_DIR` with this structure:
 MODELS_DIR/
 └── ollama/
     ├── gemma3/
-    │   └── gemma3-12.2B-Q8_0.gguf  → (symlink to Ollama blob)
-    ├── codestral/
-    │   └── codestral-22.2B-Q8_0.gguf  → (symlink to Ollama blob)
+    │   └── gemma3-11.8B-Q4_K_M.gguf  → (symlink to Ollama blob)
+    ├── qwen3.5/
+    │   └── qwen3.5-9.0B-Q8_0.gguf  → (symlink to Ollama blob)
     └── ...
 ```
 
 **LM Studio is optional.** The default `MODELS_DIR` is LM Studio's cache directory, so if you have LM Studio installed, synced models appear in both UIs automatically. But you can set `MODELS_DIR` to any directory—the bridge creates the required structure.
+
+### Storing Each Model Once
+
+The goal is one copy of every model file on disk, used by every engine that can read it. Which
+engines can read a file depends on its format:
+
+| Format | Ollama | llama-server (llama-swap) | LM Studio | Where it's stored |
+|---|---|---|---|---|
+| Standard GGUF (Hugging Face: unsloth, bartowski, mradermacher, ...) | yes | yes | yes | where it was downloaded; the others link to it |
+| Ollama's own GGUF variant (many Ollama library tags, e.g. `gemma4:*`) | yes | no | no | Ollama only |
+| MLX (safetensors) | no | no | yes (MLX engine) | Hugging Face cache or LM Studio's folder, linked to the other |
+
+Rules:
+
+1. **Pull GGUF models through Ollama when you can: `./model pull hf.co/<org>/<repo>:<quant>`.**
+   Ollama stores the file once, the bridge links it into `MODELS_DIR/ollama/`, and Ollama,
+   llama-swap and LM Studio all use that one file.
+2. **Use plain Ollama library tags (`gemma4:26b`) only when you want Ollama's own build.** More and
+   more of them are Ollama's own GGUF variant, which only Ollama can run. When a standard GGUF of
+   the same model exists on Hugging Face, prefer it (rule 1).
+3. **Files only Ollama can read are listed in `bridge_exclude.yaml` (`ollama_only`).** The bridge
+   doesn't link them, so LM Studio and llama-swap don't list models they can't load. model_serve
+   still serves them through their `backend: ollama` routes in `custom_models.yaml`. To find them,
+   load every linked file in llama-server; a file that fails with "wrong number of tensors" or a
+   missing tensor or metadata key is Ollama's variant. List every name the model has in
+   `ollama list`.
+4. **LM Studio downloads are fine for GGUF.** Files under `MODELS_DIR/<publisher>/<model>/` are
+   served by llama-swap too. Don't import them into Ollama (`ollama create FROM file.gguf`): that
+   writes a second full copy into Ollama's blob store.
+5. **MLX: one copy, linked to the other side.** `mlx_lm` (model_serve's MLX backend) downloads into
+   the Hugging Face cache. To use the same model in LM Studio, link its files into
+   `MODELS_DIR/<publisher>/<model>/` instead of downloading it again. llama-swap ignores MLX
+   folders, because it only looks for `.gguf` files.
+6. **Every new model is security-scanned.** `./model pull` and `./model update` run
+   [gguf-radar](https://github.com/Root0ne/gguf-radar) on a model's files before the bridge links
+   them. It looks for hidden payloads and poisoned chat templates without running either. A model
+   that doesn't scan clean is added to `quarantined` in `bridge_exclude.yaml`, so it's never linked
+   for LM Studio or llama-swap; review it, then remove the model (`./model rm`) or the entry. Run
+   `./model scan` to check everything, including LM Studio downloads. `install.sh` installs
+   gguf-radar from the reviewed commit pinned in `GGUF_RADAR_SOURCE`.
 
 ### Model Naming
 
