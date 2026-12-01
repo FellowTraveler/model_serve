@@ -6,7 +6,7 @@ Monitors system memory and unloads idle models when memory pressure is high.
 Uses LRU (Least Recently Used) strategy to pick which model to unload.
 
 Supports:
-- llama-swap: /running endpoint, /unload endpoint
+- llama-swap: /running endpoint, POST /api/models/unload/<model_id>
 - Ollama: /api/ps endpoint, keep_alive:0 for unloading
 """
 
@@ -172,13 +172,13 @@ def get_ollama_models(api_url: str) -> list[dict]:
 
 
 def unload_llama_swap_model(api_url: str, model_name: str) -> bool:
-    """Request llama-swap to unload a specific model."""
+    """Request llama-swap to unload one model: POST /api/models/unload/<model_id>.
+
+    (POST /unload is rejected with 405, and GET /unload or POST /api/models/unload
+    without a model unload *every* model.)
+    """
     try:
-        response = requests.post(
-            f"{api_url}/unload",
-            params={"model": model_name},
-            timeout=30
-        )
+        response = requests.post(f"{api_url}/api/models/unload/{model_name}", timeout=30)
         response.raise_for_status()
         logger.info(f"Successfully unloaded llama-swap model: {model_name}")
         return True

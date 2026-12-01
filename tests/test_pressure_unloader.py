@@ -171,3 +171,15 @@ class TestLlamaSwapRunning(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUnloadRequests(unittest.TestCase):
+    """The unload request must name one model; llama-swap rejects POST /unload (405)."""
+
+    def test_llama_swap_unload_targets_one_model(self):
+        from pressure_unloader import unload_llama_swap_model
+
+        with mock.patch("pressure_unloader.requests.post") as post:
+            post.return_value.raise_for_status = mock.Mock()
+            self.assertTrue(unload_llama_swap_model("http://127.0.0.1:5847", "ms/qwen3-4.0b-q8_0"))
+        post.assert_called_once_with("http://127.0.0.1:5847/api/models/unload/ms/qwen3-4.0b-q8_0", timeout=30)
