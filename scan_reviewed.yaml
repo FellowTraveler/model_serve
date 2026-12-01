@@ -36,3 +36,17 @@ sha256-dbc0f60fd67100ade99979268e58d1fa8a2452cb6e632dc23e01d03436526f15:
     Values only 0 and -1. The zero-scale blocks of blk.0.attn_qkv are either valid quantizer
     output (max |q| 127) or 0/-1. Ordinary blocks all reach exactly +-127. No content, flat
     blocks, overlay or template findings.
+
+sha256-ab44d15ca172bc6204adb8fecb962811c9b801dccb8fadec3ccd451b557f6891:
+  model: qwen3-coder-next:Q8_0
+  verdict: SUSPICIOUS
+  reviewed: 2026-12-01
+  reason: >-
+    "Zero-scale blocks ... not quantizer output" (3.8M blocks). Every flagged block (only 0/-1
+    under a zero scale) lies in a whole zero row: 2,485,435 in the MoE ffn_gate_exps/ffn_up_exps
+    of layers 0-7, where the zero rows are dead expert neurons at identical positions in gate
+    and up (83,550 rows in layer 0, equal in every one of the 512 experts); and a few hundred
+    in attn_qkv of layers 2, 4, 16 and 28, in rows mirrored 2048 apart (871/2919, 1899/3947,
+    1907/3955), i.e. the same dimensions in the query and key parts. The other zero-scale
+    blocks are valid quantizer output (max |q| 127). No content, flat blocks, overlay or
+    template findings.
