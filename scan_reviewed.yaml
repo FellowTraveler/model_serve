@@ -23,3 +23,16 @@ sha256-889ea3b9143cdc32146c7d530ce5f3d452ec18069086f6f4167ce9ae72a9691f:
   reason: >-
     Same finding as qwen3.5:2b-q8_0 (448 blocks): the same 14 whole rows of
     blk.0.attn_qkv.weight, values only 0 and -1 under a zero scale. Not hidden data.
+
+sha256-dbc0f60fd67100ade99979268e58d1fa8a2452cb6e632dc23e01d03436526f15:
+  model: qwen3.6:35b-a3b-q8_0
+  verdict: SUSPICIOUS
+  reviewed: 2026-12-01
+  reason: >-
+    "Zero-scale blocks ... not quantizer output" (7.6M blocks), almost all in the MoE
+    ffn_gate_exps/ffn_up_exps of layers 0-7. Every flagged block is part of a whole row, and
+    the gate and up tensors have zero-scale rows at exactly the same positions in every layer
+    checked (54,257 rows in layer 0, 370 in layer 3): dead expert neurons, zero on both sides.
+    Values only 0 and -1. The zero-scale blocks of blk.0.attn_qkv are either valid quantizer
+    output (max |q| 127) or 0/-1. Ordinary blocks all reach exactly +-127. No content, flat
+    blocks, overlay or template findings.
