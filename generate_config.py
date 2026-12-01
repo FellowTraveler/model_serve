@@ -243,6 +243,11 @@ def generate_config(models: list[tuple[str, str, str]], config: dict, custom_mod
                     if key in custom:
                         model_config[key] = custom[key]
 
+                # Other names for this model, served by the same llama-server process
+                # (unlike base_model, which starts a second process with its own settings)
+                if 'aliases' in custom:
+                    model_config['aliases'] = [f"{prefix}{alias}" if prefix else alias for alias in custom['aliases']]
+
         llama_swap_config['models'][prefixed_id] = model_config
 
     # Process custom-only models (not auto-discovered)

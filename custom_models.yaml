@@ -80,12 +80,15 @@ models:
     ollama_model: "gemma4:26b-a4b-it-q8_0"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 131072
-  # RustyMail's triage second pass and its dashboard share this model: both names
-  # use one context size, since Ollama reloads a model asked for a different one.
-  # 32768 costs ~0.1 GiB more KV cache than 8192 here (measured 2026-11-19).
-  gemma4-26b-a4b-it-q4_k_m:
-    backend: ollama
-    ollama_model: "gemma4:26b-a4b-it-q4_K_M"
+  # Google's official Gemma 4 26B-A4B QAT GGUF (standard format): one file that llama-swap,
+  # LM Studio and Ollama all run. Thinking off and Google's samplers, like the routes above.
+  # It replaced Ollama's own-format gemma4:26b-a4b-it-q4_K_M (2026-12-01): same answers on
+  # RustyMail's triage benchmark, tool calls and streaming tested. RustyMail's triage second
+  # pass and dashboard call it by the old name, kept as an alias (same process, no reload).
+  hf.co-google-gemma-4-26b-a4b-it-qat-q4_0-gguf-25.2b-latest:
+    aliases: [gemma4-26b-a4b-it-q4_k_m]
+    jinja: true
+    chat_template_kwargs: '{"enable_thinking": false}'
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 32768
   # e4b and e2b, routed to Ollama under the names their GGUF metadata gives them.
