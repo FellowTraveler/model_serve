@@ -76,3 +76,28 @@ def test_no_report_means_error_for_every_file(tmp_path):
 
 def test_missing_scanner_is_reported_unavailable():
     assert not ModelScanner("/nonexistent/gguf-radar").available()
+
+
+def test_reviewed_findings_are_accepted_only_for_the_same_file_and_verdict(tmp_path):
+    from model_scan import ReviewedFindings, ScanResult
+
+    reviewed = tmp_path / "scan_reviewed.yaml"
+    reviewed.write_text(
+        "sha256-aaa:\n  model: m:1b\n  verdict: SUSPICIOUS\n  reviewed: 2026-12-01\n  reason: checked\n")
+    accepted = ReviewedFindings(reviewed).accepted()
+    assert accepted == {"sha256-aaa": "SUSPICIOUS"}
+    results = [
+        ScanResult("/blobs/sha256-aaa", "SUSPICIOUS"),  # reviewed: accepted
+        ScanResult("/blobs/sha256-aaa", "MALICIOUS"),   # same file, worse verdict: flagged
+        ScanResult("/blobs/sha256-bbb", "SUSPICIOUS"),  # another file: flagged
+        ScanResult("/blobs/sha256-ccc", "CLEAN"),
+    ]
+    assert [(r.target, r.verdict) for r in problems(results, accepted)] == [
+        ("/blobs/sha256-aaa", "MALICIOUS"), ("/blobs/sha256-bbb", "SUSPICIOUS")]
+
+
+def test_repo_reviewed_file_parses():
+    from model_scan import ReviewedFindings
+
+    accepted = ReviewedFindings(Path(__file__).resolve().parent.parent / "scan_reviewed.yaml").accepted()
+    assert all(verdict in ("SUSPICIOUS", "MALICIOUS") for verdict in accepted.values())

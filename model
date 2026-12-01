@@ -44,7 +44,7 @@ import subprocess
 from pathlib import Path
 
 from bridge_exclude import BridgeExcludeList
-from model_scan import ModelScanner, OllamaModelFiles, problems
+from model_scan import ModelScanner, OllamaModelFiles, ReviewedFindings, problems
 from ollama_fixes import OllamaModelFixes
 
 
@@ -230,6 +230,10 @@ def bridge_exclude_list() -> BridgeExcludeList:
     return BridgeExcludeList(SCRIPT_DIR / 'bridge_exclude.yaml')
 
 
+def accepted_scan_findings() -> dict[str, str]:
+    return ReviewedFindings(SCRIPT_DIR / 'scan_reviewed.yaml').accepted()
+
+
 def scan_pulled_model(model_name: str) -> bool:
     """Security-scan a pulled model before it is linked anywhere; quarantine it if not clean."""
     scanner = ModelScanner.from_env()
@@ -241,7 +245,7 @@ def scan_pulled_model(model_name: str) -> bool:
         print(f"Warning: no weight files found for {model_name}; it was NOT security-scanned")
         return True
     print(f"\n=== Security scan (gguf-radar): {model_name} ===")
-    flagged = problems(scanner.scan(files))
+    flagged = problems(scanner.scan(files), accepted_scan_findings())
     if not flagged:
         print("CLEAN")
         return True
@@ -1037,8 +1041,10 @@ def cmd_scan(args: list[str]):
         paths += [d for d in sorted(models_dir.iterdir()) if d.is_dir() and d.name != 'ollama']
     print(f"Scanning {len(targets)} Ollama model file(s){'' if filter_term else ' and LM Studio downloads'} with gguf-radar...")
     results = scanner.scan(paths)
-    flagged = problems(results)
-    print(f"{len(results) - len(flagged)} clean, {len(flagged)} need attention")
+    flagged = problems(results, accepted_scan_findings())
+    clean = sum(result.verdict == 'CLEAN' for result in results)
+    reviewed = len(results) - clean - len(flagged)
+    print(f"{clean} clean, {reviewed} accepted after review (scan_reviewed.yaml), {len(flagged)} need attention")
     for result in flagged:
         names = ', '.join(targets.get(Path(result.target), []))
         print(f"  {result.verdict}: {result.target}{f'  ({names})' if names else ''}")

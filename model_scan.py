@@ -107,6 +107,31 @@ class ModelScanner:
         ]
 
 
-def problems(results: list[ScanResult]) -> list[ScanResult]:
-    """Results that need a person's attention (anything but CLEAN)."""
-    return [result for result in results if result.verdict != CLEAN]
+class ReviewedFindings:
+    """Findings a person reviewed and accepted (scan_reviewed.yaml), keyed by the file's sha256.
+
+    A file is skipped only while it keeps the recorded verdict: a changed file has another
+    sha256, and a new verdict doesn't match, so either is flagged again.
+    """
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def accepted(self) -> dict[str, str]:
+        """sha256 file name -> accepted verdict."""
+        # Imported here: ./model imports this module before switching to the project's Python.
+        import yaml
+
+        if not self.path.exists():
+            return {}
+        entries = yaml.safe_load(self.path.read_text()) or {}
+        return {name: entry["verdict"] for name, entry in entries.items()}
+
+
+def problems(results: list[ScanResult], accepted: dict[str, str] | None = None) -> list[ScanResult]:
+    """Results that need a person's attention: anything but CLEAN, unless reviewed and accepted."""
+    accepted = accepted or {}
+    return [
+        result for result in results
+        if result.verdict != CLEAN and accepted.get(Path(result.target).name) != result.verdict
+    ]

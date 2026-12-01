@@ -1,0 +1,25 @@
+# gguf-radar findings a person has reviewed and accepted, keyed by the file's sha256
+# (an Ollama blob's file name). ./model pull, update and scan skip a file only when it
+# has exactly the verdict recorded here: if the file changes, or its verdict does, it
+# is flagged again. Record what was checked and why it's harmless.
+
+sha256-e8bf47d40c5ba68baf8f3e503ee36710da6e8641cb0a670a508cff5b3f0cfbf7:
+  model: qwen3.5:2b-q8_0
+  verdict: SUSPICIOUS
+  reviewed: 2026-12-01
+  reason: >-
+    "Zero-scale blocks hold bytes that do not look like quantizer output" (896 blocks).
+    They are exactly 14 whole rows of blk.0.attn_qkv.weight (rows 397, 423, 438, 453, 470,
+    476, 479 in the query part and the same rows +2048 in the key part), the same rows as
+    in qwen3.5:0.8b: dimensions the model doesn't use in its first layer. Values are only
+    0 and -1 under a zero scale (Ollama's Q8_0 rounding of ~zero weights; llama.cpp's
+    quantizer would write 0), so they never affect the output. No content, overlay,
+    flat blocks or template findings.
+
+sha256-889ea3b9143cdc32146c7d530ce5f3d452ec18069086f6f4167ce9ae72a9691f:
+  model: qwen3.5:0.8b-q8_0
+  verdict: SUSPICIOUS
+  reviewed: 2026-12-01
+  reason: >-
+    Same finding as qwen3.5:2b-q8_0 (448 blocks): the same 14 whole rows of
+    blk.0.attn_qkv.weight, values only 0 and -1 under a zero scale. Not hidden data.
