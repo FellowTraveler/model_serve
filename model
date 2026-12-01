@@ -22,6 +22,8 @@ Usage:
     ./model update                 Update all Ollama models, report modelfile changes
     ./model update <model-name>    Update a single model, report modelfile changes
     ./model scan [filter]          Security-scan models with gguf-radar (all, or Ollama names matching filter)
+    ./model repair <model-name> [--template FILE | --strip-template] [--yes]
+                                   Rebuild a quarantined model with gguf-radar sanitize and release it
 
 Examples:
     ./model start                  # Start server, logs to model_serve.log
@@ -44,7 +46,9 @@ import subprocess
 from pathlib import Path
 
 from bridge_exclude import BridgeExcludeList
-from model_scan import ModelScanner, OllamaModelFiles, ReviewedFindings, ScanCache, problems, scan_ollama_models
+from model_repair import ModelRepairer, RepairError
+from model_scan import (CLEAN, ModelScanner, OllamaModelFiles, ReviewedFindings, ScanCache, ScanResult, problems,
+                        scan_ollama_models)
 from ollama_fixes import OllamaModelFixes
 
 
@@ -1065,6 +1069,43 @@ def cmd_scan(args: list[str]):
         sys.exit(2)
 
 
+def cmd_repair(args: list[str]):
+    """Rebuild a model from gguf-radar sanitized copies, verify them, then release it from quarantine."""
+    names = [a for a in args if not a.startswith('--')]
+    template = args[args.index('--template') + 1] if '--template' in args else None
+    if template:
+        names.remove(template)
+    if len(names) != 1:
+        print("Usage: model repair <model-name> [--template FILE | --strip-template] [--yes]")
+        print("  --template FILE   replace a poisoned chat template with this trusted .jinja template")
+        print("  --strip-template  remove the chat template instead")
+        sys.exit(1)
+    model_name = names[0]
+    scanner = ModelScanner.from_env()
+    if not scanner.available():
+        print(f"{scanner.scanner_bin} is not installed (run ./install.sh)")
+        sys.exit(1)
+    if '--yes' not in args:
+        print(f"This replaces {model_name}'s weight files with sanitized copies (unused bytes and data")
+        print("hidden outside the weights are removed; the weights the model uses don't change), then")
+        print("releases it from quarantine so LM Studio and llama-swap can use it. Sanitizing can't")
+        print("detect weights trained to misbehave: only repair a model whose publisher you trust.")
+        if input("Repair it? [y/N] ").strip().lower() != 'y':
+            return
+    repairer = ModelRepairer(scanner, OllamaModelFiles.from_env().blobs_dir)
+    try:
+        new_files = repairer.repair(model_name, Path(template) if template else None, '--strip-template' in args)
+    except RepairError as error:
+        print(f"Repair stopped; {model_name} is unchanged: {error}")
+        sys.exit(1)
+    cache = ScanCache.from_env(scanner.version())
+    cache.record([ScanResult(str(path), CLEAN) for path in new_files])
+    cache.save()
+    bridge_exclude_list().unquarantine(model_name)
+    print(f"{model_name} was rebuilt from {len(new_files)} clean file(s) and released from quarantine.")
+    do_sync()
+
+
 def cmd_sync(args: list[str]):
     """Handle sync command."""
     do_sync()
@@ -1271,6 +1312,7 @@ def main():
         'update': cmd_update,
         'sync': cmd_sync,
         'scan': cmd_scan,
+        'repair': cmd_repair,
         'run': cmd_run,
         'stats': cmd_stats,
         'help': cmd_help,

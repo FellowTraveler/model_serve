@@ -95,6 +95,9 @@ The Harmony proxy listens on port 5846 by default - this is the client-facing en
 ./model scan
 ./model scan gemma3
 
+# Rebuild a quarantined model from a gguf-radar sanitized copy, then release it (asks first)
+./model repair <name> [--template original.jinja | --strip-template]
+
 # Remove a model
 ./model rm gemma3:27b
 
@@ -252,8 +255,17 @@ Rules:
    Each file is scanned once: its verdict is remembered by sha256 in `MODEL_SCAN_CACHE`, for that
    gguf-radar version (a new version rescans everything; a scan error is retried next sync). It looks for hidden payloads and poisoned chat templates without running either. A model
    that doesn't scan clean is added to `quarantined` in `bridge_exclude.yaml`, so it's never linked
-   for LM Studio or llama-swap. Review it, then remove the model (`./model rm`), or, if it's a false
-   alarm, record the file in `scan_reviewed.yaml` and delete its quarantined entry. LM Studio's own
+   for LM Studio or llama-swap. Review it, then do one of three things:
+   - **Delete it** (`./model rm`). This is often right: a file that hides data says its publisher acted maliciously.
+   - **Repair it** (`./model repair <name>`). This rebuilds each weight file with `gguf-radar sanitize`,
+     which removes data after the last tensor, non-zero padding and the unused bytes of zero-scale
+     blocks without changing a weight the model uses. It then checks the copy scans CLEAN, re-creates
+     the model from it with its own settings, and releases it from quarantine. Disk use peaks at
+     about twice the model's size. A poisoned chat template isn't removed by rebuilding: add
+     `--template original.jinja` (a trusted template, usually the original model's) or
+     `--strip-template`. Repair is never automatic. It can't detect weights trained to misbehave,
+     so only repair a model whose publisher you trust.
+   - **If it's a false alarm**, record the file in `scan_reviewed.yaml` and delete its quarantined entry. LM Studio's own
    downloads aren't scanned automatically: run `./model scan` after downloading in LM Studio. `install.sh` installs
    gguf-radar from the reviewed commit pinned in `GGUF_RADAR_SOURCE`.
 
