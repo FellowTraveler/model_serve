@@ -22,6 +22,8 @@ Usage:
     ./model update                 Update all Ollama models, report modelfile changes
     ./model update <model-name>    Update a single model, report modelfile changes
     ./model scan [filter]          Security-scan models with gguf-radar (all, or Ollama names matching filter)
+    ./model repair <model-name> [--template FILE | --strip-template] [--yes]
+                                   Rebuild a quarantined model with gguf-radar sanitize and release it
 
 Examples:
     ./model start                  # Start server, logs to model_serve.log
@@ -44,7 +46,9 @@ import subprocess
 from pathlib import Path
 
 from bridge_exclude import BridgeExcludeList
-from model_scan import ModelScanner, OllamaModelFiles, ReviewedFindings, problems
+from model_repair import ModelRepairer, RepairError
+from model_scan import (CLEAN, ModelScanner, OllamaModelFiles, ReviewedFindings, ScanCache, ScanResult, problems,
+                        scan_ollama_models)
 from ollama_fixes import OllamaModelFixes
 
 
@@ -234,28 +238,38 @@ def accepted_scan_findings() -> dict[str, str]:
     return ReviewedFindings(SCRIPT_DIR / 'scan_reviewed.yaml').accepted()
 
 
-def scan_pulled_model(model_name: str) -> bool:
-    """Security-scan a pulled model before it is linked anywhere; quarantine it if not clean."""
+def scan_before_linking(model_names: list[str]) -> list[str]:
+    """Security-scan these Ollama models' not-yet-scanned files; quarantine any with findings.
+
+    Runs before every bridge sync, so nothing is linked for LM Studio or llama-swap unscanned,
+    however it was pulled. Each file is scanned once (ScanCache). Returns the quarantined names.
+    """
     scanner = ModelScanner.from_env()
     if not scanner.available():
-        print(f"Warning: {scanner.scanner_bin} is not installed; {model_name} was NOT security-scanned (run ./install.sh)")
-        return True
-    files = OllamaModelFiles.from_env().weight_files(model_name)
-    if not files:
-        print(f"Warning: no weight files found for {model_name}; it was NOT security-scanned")
-        return True
+        print(f"Warning: {scanner.scanner_bin} is not installed; models are NOT security-scanned before linking (run ./install.sh)")
+        return []
+    cache = ScanCache.from_env(scanner.version())
+    findings = scan_ollama_models(model_names, OllamaModelFiles.from_env(), scanner, cache, accepted_scan_findings())
+    exclude = bridge_exclude_list()
+    for name, results in findings.items():
+        exclude.quarantine(name)
+        print(f"\nSecurity scan: {name} did not scan clean and is quarantined in bridge_exclude.yaml")
+        for result in results:
+            print(f"  {result.verdict}: {result.target}")
+    if findings:
+        print(f"\nQuarantined models aren't linked for LM Studio or llama-swap. Review each file with")
+        print(f"`{scanner.scanner_bin} scan <file>`, then remove the model (./model rm), or, if it's a false")
+        print("alarm, record the file in scan_reviewed.yaml and delete the model's quarantined entry.")
+    return list(findings)
+
+
+def scan_pulled_model(model_name: str) -> bool:
+    """Security-scan a pulled model before it is linked anywhere; False if it was quarantined."""
     print(f"\n=== Security scan (gguf-radar): {model_name} ===")
-    flagged = problems(scanner.scan(files), accepted_scan_findings())
-    if not flagged:
-        print("CLEAN")
-        return True
-    for result in flagged:
-        print(f"  {result.verdict}: {result.target}")
-    bridge_exclude_list().quarantine(model_name)
-    print(f"\n{model_name} did not scan clean and is quarantined in bridge_exclude.yaml: it won't be linked for")
-    print(f"LM Studio or llama-swap. Review it with `{scanner.scanner_bin} scan <file>`, then either remove it")
-    print(f"(./model rm {model_name}) or, if it's a false alarm, delete its quarantined entry.")
-    return False
+    if scan_before_linking([model_name]):
+        return False
+    print("No findings")
+    return True
 
 
 def sync_bridge() -> bool:
@@ -450,6 +464,9 @@ def do_sync():
 
     cleanup_broken_symlinks()
     repair_broken_ollama_models()
+    # Scan anything new before the bridge links it (e.g. a model pulled with plain `ollama pull`)
+    quarantined = set(bridge_exclude_list().quarantined())
+    scan_before_linking([name for name in ollama_list_names() if name not in quarantined])
     sync_bridge()
     regenerate_config()
 
@@ -1052,6 +1069,43 @@ def cmd_scan(args: list[str]):
         sys.exit(2)
 
 
+def cmd_repair(args: list[str]):
+    """Rebuild a model from gguf-radar sanitized copies, verify them, then release it from quarantine."""
+    names = [a for a in args if not a.startswith('--')]
+    template = args[args.index('--template') + 1] if '--template' in args else None
+    if template:
+        names.remove(template)
+    if len(names) != 1:
+        print("Usage: model repair <model-name> [--template FILE | --strip-template] [--yes]")
+        print("  --template FILE   replace a poisoned chat template with this trusted .jinja template")
+        print("  --strip-template  remove the chat template instead")
+        sys.exit(1)
+    model_name = names[0]
+    scanner = ModelScanner.from_env()
+    if not scanner.available():
+        print(f"{scanner.scanner_bin} is not installed (run ./install.sh)")
+        sys.exit(1)
+    if '--yes' not in args:
+        print(f"This replaces {model_name}'s weight files with sanitized copies (unused bytes and data")
+        print("hidden outside the weights are removed; the weights the model uses don't change), then")
+        print("releases it from quarantine so LM Studio and llama-swap can use it. Sanitizing can't")
+        print("detect weights trained to misbehave: only repair a model whose publisher you trust.")
+        if input("Repair it? [y/N] ").strip().lower() != 'y':
+            return
+    repairer = ModelRepairer(scanner, OllamaModelFiles.from_env().blobs_dir)
+    try:
+        new_files = repairer.repair(model_name, Path(template) if template else None, '--strip-template' in args)
+    except RepairError as error:
+        print(f"Repair stopped; {model_name} is unchanged: {error}")
+        sys.exit(1)
+    cache = ScanCache.from_env(scanner.version())
+    cache.record([ScanResult(str(path), CLEAN) for path in new_files])
+    cache.save()
+    bridge_exclude_list().unquarantine(model_name)
+    print(f"{model_name} was rebuilt from {len(new_files)} clean file(s) and released from quarantine.")
+    do_sync()
+
+
 def cmd_sync(args: list[str]):
     """Handle sync command."""
     do_sync()
@@ -1258,6 +1312,7 @@ def main():
         'update': cmd_update,
         'sync': cmd_sync,
         'scan': cmd_scan,
+        'repair': cmd_repair,
         'run': cmd_run,
         'stats': cmd_stats,
         'help': cmd_help,

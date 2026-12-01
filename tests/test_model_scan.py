@@ -101,3 +101,92 @@ def test_repo_reviewed_file_parses():
 
     accepted = ReviewedFindings(Path(__file__).resolve().parent.parent / "scan_reviewed.yaml").accepted()
     assert all(verdict in ("SUSPICIOUS", "MALICIOUS") for verdict in accepted.values())
+
+
+def logging_scanner(tmp_path: Path, bad_names: set[str]) -> tuple[str, Path]:
+    """Stand-in gguf-radar: CLEAN unless the file name is in bad_names; logs each scanned path."""
+    log = tmp_path / "scanned.log"
+    script = tmp_path / "logging-gguf-radar"
+    script.write_text(f"""#!/usr/bin/env python3
+import json, sys
+if sys.argv[1] == "--version":
+    print("gguf-radar 9.9"); sys.exit(0)
+args = sys.argv[2:]
+out = args[args.index("--json") + 1]
+paths = [a for a in args if not a.startswith("--") and a != out]
+with open({str(log)!r}, "a") as f:
+    f.writelines(p + "\\n" for p in paths)
+bad = {sorted(bad_names)!r}
+results = [{{"target": p, "verdict": "MALICIOUS" if p.rsplit("/", 1)[-1] in bad else "CLEAN"}} for p in paths]
+json.dump({{"results": results}}, open(out, "w"))
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return str(script), log
+
+
+def two_models_sharing_a_file(tmp_path: Path) -> OllamaModelFiles:
+    store = tmp_path / "ollama"
+    write_json(store / "manifests-v2/ollama.com/library/good/1b", {"layers": [model_layer("good")]})
+    write_json(store / "manifests-v2/ollama.com/library/bad/1b", {"layers": [model_layer("bad")]})
+    write_json(store / "manifests-v2/ollama.com/library/badcopy/1b", {"layers": [model_layer("bad")]})
+    return OllamaModelFiles(store)
+
+
+def test_scan_cache_is_tied_to_the_scanner_version(tmp_path):
+    from model_scan import ScanCache
+
+    from model_scan import ScanResult
+
+    path = tmp_path / "cache.json"
+    cache = ScanCache(path, "gguf-radar 0.1.4")
+    cache.record([ScanResult("/blobs/sha256-a", "CLEAN"), ScanResult("/blobs/sha256-b", "SUSPICIOUS")])
+    cache.save()
+    assert ScanCache(path, "gguf-radar 0.1.4").verdict("sha256-a") == "CLEAN"
+    assert ScanCache(path, "gguf-radar 0.1.4").verdict("sha256-b") == "SUSPICIOUS"
+    assert ScanCache(path, "gguf-radar 0.2.0").verdict("sha256-a") is None  # new version: rescan
+
+
+def test_scan_ollama_models_scans_each_file_once_and_flags_every_model_using_a_bad_file(tmp_path):
+    from model_scan import ScanCache, scan_ollama_models
+
+    files = two_models_sharing_a_file(tmp_path)
+    scanner_bin, log = logging_scanner(tmp_path, {"sha256-bad"})
+    scanner = ModelScanner(scanner_bin)
+    cache = ScanCache(tmp_path / "cache.json", scanner.version())
+    names = ["good:1b", "bad:1b", "badcopy:1b"]
+
+    findings = scan_ollama_models(names, files, scanner, cache, accepted={})
+    assert sorted(findings) == ["bad:1b", "badcopy:1b"]
+    assert [r.verdict for r in findings["bad:1b"]] == ["MALICIOUS"]
+    assert sorted(Path(p).name for p in log.read_text().split()) == ["sha256-bad", "sha256-good"]
+
+    # Second run (e.g. the hourly sync): nothing is rescanned; the bad file is flagged from the cache.
+    log.write_text("")
+    cache = ScanCache(tmp_path / "cache.json", scanner.version())
+    findings = scan_ollama_models(names, files, scanner, cache, accepted={})
+    assert sorted(findings) == ["bad:1b", "badcopy:1b"]
+    assert log.read_text() == ""
+
+
+def test_scan_errors_are_not_cached(tmp_path):
+    from model_scan import ScanCache, scan_ollama_models
+
+    files = two_models_sharing_a_file(tmp_path)
+    script = tmp_path / "failing-scanner"
+    script.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 'gguf-radar 9.9'\nexit 1\n")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    scanner = ModelScanner(str(script))
+    cache = ScanCache(tmp_path / "cache.json", scanner.version())
+    findings = scan_ollama_models(["good:1b"], files, scanner, cache, accepted={})
+    assert [r.verdict for r in findings["good:1b"]] == ["ERROR"]  # unscanned: not linked
+    assert cache.verdict("sha256-good") is None                   # retried next sync
+
+
+def test_scan_ollama_models_honours_reviewed_findings(tmp_path):
+    from model_scan import ScanCache, scan_ollama_models
+
+    files = two_models_sharing_a_file(tmp_path)
+    scanner = ModelScanner(logging_scanner(tmp_path, {"sha256-bad"})[0])
+    cache = ScanCache(tmp_path / "cache.json", scanner.version())
+    findings = scan_ollama_models(["bad:1b"], files, scanner, cache, accepted={"sha256-bad": "MALICIOUS"})
+    assert findings == {}

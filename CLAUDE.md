@@ -26,7 +26,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ./model names [filter]  # Show Ollama → llama-swap name mapping (important: names differ)
 ./model show <filter>   # Show full generated config for matching models
 ./model sync            # Regenerate config.yaml without restarting
-./model scan [filter]   # Security-scan models with gguf-radar (pull/update scan automatically)
+./model scan [filter]   # Security-scan models with gguf-radar (every sync scans new files automatically)
+./model repair <name>   # Rebuild a quarantined model from gguf-radar sanitized copies (never automatic)
 
 # Tests
 cd /Users/au/src/model_serve
@@ -65,7 +66,9 @@ Client (port 5846)
 - `harmony_models.yaml` — list of model names that require Harmony encoding (checked at startup)
 - `lm-studio-ollama-bridge/` — Go submodule; creates symlinks from Ollama blob store into `MODELS_DIR`
 - `bridge_exclude.yaml` + `bridge_exclude.py` — models the bridge must not link (passed as `--exclude`): `ollama_only` (Ollama's own GGUF variant, which llama.cpp and LM Studio reject) and `quarantined` (didn't scan clean)
-- `model_scan.py` — gguf-radar security scan of downloaded models; `./model pull`/`update` scan before linking and quarantine anything not clean
+- `model_scan.py` — gguf-radar security scan; every sync scans each not-yet-scanned Ollama model file (verdict cached by sha256 and scanner version in `MODEL_SCAN_CACHE`) before the bridge links it, and quarantines anything not clean
+- `model_repair.py` — `./model repair`: gguf-radar sanitize each weight file, verify CLEAN, move it into the blob store by sha256 (no extra copy), `ollama create` from the original modelfile, release from quarantine
+- `scan_reviewed.yaml` — gguf-radar findings reviewed and accepted as false alarms, by file sha256 and verdict
 - `ollama_fixes/` + `ollama_fixes.py` — Modelfile fixes (`FROM <model name>` + overrides) for Ollama models whose upstream template/stops are broken (empty `ollama run` replies). `./model pull`/`update` re-apply a model's fix after pulling; `./model sync` re-applies fixes to any broken model and warns about broken models with no fix file
 
 ## Storing Each Model Once

@@ -43,3 +43,16 @@ class BridgeExcludeList:
         self.path.write_text(text)
         if model_name not in self.quarantined():
             raise ValueError(f"could not add {model_name} to {self.path}: the quarantined section must come last")
+
+    def unquarantine(self, model_name: str):
+        """Remove a model from the quarantined section (the file's last section)."""
+        if model_name not in self.quarantined():
+            return
+        head, marker, section = self.path.read_text().rpartition("quarantined:")
+        section = "".join(line for line in section.splitlines(keepends=True) if line.strip() != f"- {model_name}")
+        text = head + marker + section
+        if not section.strip():
+            text = text.rstrip("\n").removesuffix("quarantined:") + QUARANTINED_EMPTY + "\n"
+        self.path.write_text(text)
+        if model_name in self.quarantined():
+            raise ValueError(f"could not remove {model_name} from {self.path}")
