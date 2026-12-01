@@ -245,12 +245,16 @@ Rules:
    the Hugging Face cache. To use the same model in LM Studio, link its files into
    `MODELS_DIR/<publisher>/<model>/` instead of downloading it again. llama-swap ignores MLX
    folders, because it only looks for `.gguf` files.
-6. **Every new model is security-scanned.** `./model pull` and `./model update` run
-   [gguf-radar](https://github.com/Root0ne/gguf-radar) on a model's files before the bridge links
-   them. It looks for hidden payloads and poisoned chat templates without running either. A model
+6. **Every model is security-scanned before it is linked.** Every sync (`./model pull`, `update`,
+   `rm`, `sync`, and the hourly sync loop) runs [gguf-radar](https://github.com/Root0ne/gguf-radar)
+   on any Ollama model file it hasn't scanned before, at background priority, before the bridge
+   links anything. So a model pulled with plain `ollama pull`, or by another tool, is checked too.
+   Each file is scanned once: its verdict is remembered by sha256 in `MODEL_SCAN_CACHE`, for that
+   gguf-radar version (a new version rescans everything; a scan error is retried next sync). It looks for hidden payloads and poisoned chat templates without running either. A model
    that doesn't scan clean is added to `quarantined` in `bridge_exclude.yaml`, so it's never linked
-   for LM Studio or llama-swap; review it, then remove the model (`./model rm`) or the entry. Run
-   `./model scan` to check everything, including LM Studio downloads. `install.sh` installs
+   for LM Studio or llama-swap. Review it, then remove the model (`./model rm`), or, if it's a false
+   alarm, record the file in `scan_reviewed.yaml` and delete its quarantined entry. LM Studio's own
+   downloads aren't scanned automatically: run `./model scan` after downloading in LM Studio. `install.sh` installs
    gguf-radar from the reviewed commit pinned in `GGUF_RADAR_SOURCE`.
 
 ### Model Naming

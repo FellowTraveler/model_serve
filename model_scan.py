@@ -78,6 +78,8 @@ class ModelScanner:
 
     def __init__(self, scanner_bin: str):
         self.scanner_bin = scanner_bin
+        # macOS background priority (CPU and disk), so scans never slow foreground work
+        self.priority = ["taskpolicy", "-b"] if shutil.which("taskpolicy") else []
 
     @classmethod
     def from_env(cls) -> "ModelScanner":
@@ -86,6 +88,11 @@ class ModelScanner:
     def available(self) -> bool:
         return shutil.which(self.scanner_bin) is not None
 
+    def version(self) -> str:
+        """e.g. "gguf-radar 0.1.4"; a new version rescans everything (ScanCache)."""
+        result = subprocess.run([self.scanner_bin, "--version"], capture_output=True, text=True, check=False)
+        return result.stdout.strip()
+
     def scan(self, paths: list[Path]) -> list[ScanResult]:
         if not paths:
             return []
@@ -93,7 +100,8 @@ class ModelScanner:
             report_path = Path(work_dir) / "report.json"
             # --no-token: never send a Hugging Face token; local scans make no requests anyway.
             subprocess.run(
-                [self.scanner_bin, "scan", "--no-token", "--no-color", "--json", str(report_path), *map(str, paths)],
+                [*self.priority, self.scanner_bin, "scan", "--no-token", "--no-color", "--json", str(report_path),
+                 *map(str, paths)],
                 capture_output=True, text=True, check=False,
             )
             if not report_path.exists():
@@ -126,6 +134,59 @@ class ReviewedFindings:
             return {}
         entries = yaml.safe_load(self.path.read_text()) or {}
         return {name: entry["verdict"] for name, entry in entries.items()}
+
+
+class ScanCache:
+    """Each scanned file's verdict, by sha256 file name (an Ollama blob's name), so each file is
+    scanned once. Tied to the scanner's version: a new version starts empty and rescans all."""
+
+    def __init__(self, path: Path, scanner_version: str):
+        self.path = Path(path)
+        self.scanner_version = scanner_version
+        self.verdicts: dict[str, str] = {}
+        if self.path.exists():
+            saved = json.loads(self.path.read_text())
+            if saved.get("scanner") == scanner_version:
+                self.verdicts = dict(saved.get("verdicts", {}))
+
+    @classmethod
+    def from_env(cls, scanner_version: str) -> "ScanCache":
+        path = os.environ.get("MODEL_SCAN_CACHE") or "~/.cache/model_serve/scan_verdicts.json"
+        return cls(Path(os.path.expanduser(path)), scanner_version)
+
+    def verdict(self, file_name: str) -> str | None:
+        return self.verdicts.get(file_name)
+
+    def record(self, results: list[ScanResult]):
+        self.verdicts.update((Path(result.target).name, result.verdict) for result in results)
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps({"scanner": self.scanner_version, "verdicts": self.verdicts}, indent=1))
+
+
+def scan_ollama_models(model_names: list[str], files: OllamaModelFiles, scanner: ModelScanner,
+                       cache: ScanCache, accepted: dict[str, str]) -> dict[str, list[ScanResult]]:
+    """Return model -> findings for these models, scanning only files without a cached verdict.
+
+    Verdicts are cached per file (sha256) and scanner version, so the hourly sync rescans nothing
+    it has seen. A file shared by several models flags each of them.
+    """
+    models_by_file: dict[Path, list[str]] = {}
+    for name in model_names:
+        for path in files.weight_files(name):
+            models_by_file.setdefault(path, []).append(name)
+    unscanned = [path for path in models_by_file if cache.verdict(path.name) is None]
+    new_results = scanner.scan(unscanned)
+    cache.record([result for result in new_results if result.verdict != "ERROR"])  # retry errors next time
+    cache.save()
+    scanned = {Path(result.target): result for result in new_results}
+    results = [scanned.get(path) or ScanResult(str(path), cache.verdict(path.name) or "ERROR") for path in models_by_file]
+    findings: dict[str, list[ScanResult]] = {}
+    for result in problems(results, accepted):
+        for name in models_by_file.get(Path(result.target), []):
+            findings.setdefault(name, []).append(result)
+    return findings
 
 
 def problems(results: list[ScanResult], accepted: dict[str, str] | None = None) -> list[ScanResult]:

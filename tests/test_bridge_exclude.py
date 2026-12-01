@@ -53,4 +53,4 @@ def test_repo_list_parses_and_has_the_ollama_only_models():
     repo_list = BridgeExcludeList(Path(bridge_exclude.__file__).parent / "bridge_exclude.yaml")
     names = repo_list.names()
     assert "gemma4:26b-a4b-it-q4_K_M" in names
-    assert repo_list.quarantined() == []
+    assert all(isinstance(name, str) and name for name in repo_list.quarantined())

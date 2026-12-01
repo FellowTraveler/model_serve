@@ -65,7 +65,8 @@ Client (port 5846)
 - `harmony_models.yaml` — list of model names that require Harmony encoding (checked at startup)
 - `lm-studio-ollama-bridge/` — Go submodule; creates symlinks from Ollama blob store into `MODELS_DIR`
 - `bridge_exclude.yaml` + `bridge_exclude.py` — models the bridge must not link (passed as `--exclude`): `ollama_only` (Ollama's own GGUF variant, which llama.cpp and LM Studio reject) and `quarantined` (didn't scan clean)
-- `model_scan.py` — gguf-radar security scan of downloaded models; `./model pull`/`update` scan before linking and quarantine anything not clean
+- `model_scan.py` — gguf-radar security scan; every sync scans each not-yet-scanned Ollama model file (verdict cached by sha256 and scanner version in `MODEL_SCAN_CACHE`) before the bridge links it, and quarantines anything not clean
+- `scan_reviewed.yaml` — gguf-radar findings reviewed and accepted as false alarms, by file sha256 and verdict
 - `ollama_fixes/` + `ollama_fixes.py` — Modelfile fixes (`FROM <model name>` + overrides) for Ollama models whose upstream template/stops are broken (empty `ollama run` replies). `./model pull`/`update` re-apply a model's fix after pulling; `./model sync` re-applies fixes to any broken model and warns about broken models with no fix file
 
 ## Storing Each Model Once
