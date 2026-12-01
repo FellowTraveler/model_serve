@@ -18,7 +18,8 @@ from pathlib import Path
 CLEAN = "CLEAN"
 DEFAULT_REGISTRIES = ("ollama.com", "registry.ollama.ai")  # v2 and legacy names of Ollama's registry
 LIBRARY_NAMESPACE = "library"
-MODEL_LAYER_SUFFIX = "image.model"
+# GGUF layers an engine loads: weights, vision projectors (mmproj) and LoRA adapters
+GGUF_LAYER_SUFFIXES = ("image.model", "image.projector", "image.adapter")
 
 
 class OllamaModelFiles:
@@ -48,7 +49,7 @@ class OllamaModelFiles:
         return next((path for path in candidates if path.exists()), None)
 
     def weight_files(self, model_name: str) -> list[Path]:
-        """Every weight blob of the model, including each variant of a manifest list."""
+        """Every GGUF blob of the model (weights, projector, adapters), for each variant of a manifest list."""
         manifest = self.manifest_path(model_name)
         if manifest is None:
             return []
@@ -58,7 +59,7 @@ class OllamaModelFiles:
         digests = {
             layer["digest"].replace(":", "-")
             for layer in manifest.get("layers", [])
-            if layer.get("mediaType", "").endswith(MODEL_LAYER_SUFFIX)
+            if layer.get("mediaType", "").endswith(GGUF_LAYER_SUFFIXES)
         }
         for variant in manifest.get("manifests", []):  # manifest list: per-runner variants
             variant_path = self.blobs_dir / variant["digest"].replace(":", "-")

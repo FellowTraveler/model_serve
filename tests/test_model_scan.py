@@ -28,6 +28,16 @@ def test_finds_weights_for_each_kind_of_name(tmp_path):
     assert files.weight_files("not-pulled:1b") == []
 
 
+def test_projectors_and_adapters_are_scanned_too(tmp_path):
+    projector = {"mediaType": "application/vnd.ollama.image.projector", "digest": "sha256:proj"}
+    adapter = {"mediaType": "application/vnd.ollama.image.adapter", "digest": "sha256:lora"}
+    params = {"mediaType": "application/vnd.ollama.image.params", "digest": "sha256:params"}
+    write_json(tmp_path / "manifests-v2/hf.co/google/gemma-4/latest",
+               {"layers": [model_layer("w"), projector, adapter, params]})
+    assert OllamaModelFiles(tmp_path).weight_files("hf.co/google/gemma-4") == [
+        tmp_path / "blobs/sha256-lora", tmp_path / "blobs/sha256-proj", tmp_path / "blobs/sha256-w"]
+
+
 def test_manifest_list_yields_every_variant(tmp_path):
     write_json(tmp_path / "blobs/sha256-ggml", {"layers": [model_layer("w1")]})
     write_json(tmp_path / "blobs/sha256-llamacpp", {"layers": [model_layer("w2")]})
