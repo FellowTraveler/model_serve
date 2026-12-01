@@ -32,5 +32,4 @@ ollama_only:
 
 # Models gguf-radar did not scan clean. ./model pull adds them here, so they are
 # never linked; review the file, then remove the model (./model rm) or this entry.
-quarantined:
-  - qwen3-coder-next:Q8_0
+quarantined: []
