@@ -21,6 +21,7 @@ Usage:
     ./model run <model-name>       Run a model interactively (passthrough to ollama)
     ./model update                 Update all Ollama models, report modelfile changes
     ./model update <model-name>    Update a single model, report modelfile changes
+    ./model scan [filter]          Security-scan models with gguf-radar (all, or Ollama names matching filter)
 
 Examples:
     ./model start                  # Start server, logs to model_serve.log
@@ -42,6 +43,8 @@ import sys
 import subprocess
 from pathlib import Path
 
+from bridge_exclude import BridgeExcludeList
+from model_scan import ModelScanner, OllamaModelFiles, ReviewedFindings, problems
 from ollama_fixes import OllamaModelFixes
 
 
@@ -223,6 +226,38 @@ def ollama_run(model_name: str) -> bool:
     return result.returncode == 0
 
 
+def bridge_exclude_list() -> BridgeExcludeList:
+    return BridgeExcludeList(SCRIPT_DIR / 'bridge_exclude.yaml')
+
+
+def accepted_scan_findings() -> dict[str, str]:
+    return ReviewedFindings(SCRIPT_DIR / 'scan_reviewed.yaml').accepted()
+
+
+def scan_pulled_model(model_name: str) -> bool:
+    """Security-scan a pulled model before it is linked anywhere; quarantine it if not clean."""
+    scanner = ModelScanner.from_env()
+    if not scanner.available():
+        print(f"Warning: {scanner.scanner_bin} is not installed; {model_name} was NOT security-scanned (run ./install.sh)")
+        return True
+    files = OllamaModelFiles.from_env().weight_files(model_name)
+    if not files:
+        print(f"Warning: no weight files found for {model_name}; it was NOT security-scanned")
+        return True
+    print(f"\n=== Security scan (gguf-radar): {model_name} ===")
+    flagged = problems(scanner.scan(files), accepted_scan_findings())
+    if not flagged:
+        print("CLEAN")
+        return True
+    for result in flagged:
+        print(f"  {result.verdict}: {result.target}")
+    bridge_exclude_list().quarantine(model_name)
+    print(f"\n{model_name} did not scan clean and is quarantined in bridge_exclude.yaml: it won't be linked for")
+    print(f"LM Studio or llama-swap. Review it with `{scanner.scanner_bin} scan <file>`, then either remove it")
+    print(f"(./model rm {model_name}) or, if it's a false alarm, delete its quarantined entry.")
+    return False
+
+
 def sync_bridge() -> bool:
     """Run the Ollama-LM Studio bridge sync."""
     bridge_script = os.environ.get('BRIDGE_SCRIPT', '')
@@ -247,7 +282,12 @@ def sync_bridge() -> bool:
     # whose default is the pre-2026 LM Studio dir (~/.cache/lm-studio/models).
     models_dir = os.path.expanduser(os.environ.get('MODELS_DIR', '~/.cache/lm-studio/models'))
     destination = os.path.join(models_dir, 'ollama')
-    result = run_cmd([bridge_script, '--destinations', destination], check=False)
+    # Models the bridge must not link: Ollama-only formats and quarantined models
+    excluded = bridge_exclude_list().names()
+    command = [bridge_script, '--destinations', destination]
+    if excluded:
+        command += ['--exclude', ','.join(excluded)]
+    result = run_cmd(command, check=False)
     return result.returncode == 0
 
 
@@ -552,6 +592,9 @@ def cmd_pull(args: list[str]):
     if not ollama_pull(model_name):
         print(f"\nFailed to pull {model_name}")
         sys.exit(1)
+
+    if not scan_pulled_model(model_name):
+        sys.exit(2)
 
     do_sync()
 
@@ -934,6 +977,8 @@ def cmd_update(args: list[str]):
         if not ollama_pull(model_name):
             print(f"Warning: pull failed for {model_name}")
             continue
+        if not scan_pulled_model(model_name):
+            continue  # quarantined; the sync below won't link it
         after = get_modelfile(model_name)
         diff = diff_modelfiles(before, after)
         if diff['anything_changed']:
@@ -975,6 +1020,36 @@ def cmd_update(args: list[str]):
 
     print("\n" + report)
     print(f"=== Report saved to {report_path} ===")
+
+
+def cmd_scan(args: list[str]):
+    """Security-scan Ollama models (all, or matching a filter) and, unfiltered, LM Studio's own files."""
+    scanner = ModelScanner.from_env()
+    if not scanner.available():
+        print(f"{scanner.scanner_bin} is not installed (run ./install.sh)")
+        sys.exit(1)
+    filter_term = args[0] if args else None
+    ollama_files = OllamaModelFiles.from_env()
+    targets = {}  # file -> Ollama model names using it
+    for name in ollama_list_names(filter_term):
+        for path in ollama_files.weight_files(name):
+            targets.setdefault(path, []).append(name)
+    paths = list(targets)
+    if not filter_term:
+        # LM Studio downloads and MLX chat templates (the bridge's ollama/ links are covered above)
+        models_dir = Path(os.path.expanduser(os.environ.get('MODELS_DIR', '~/.cache/lm-studio/models')))
+        paths += [d for d in sorted(models_dir.iterdir()) if d.is_dir() and d.name != 'ollama']
+    print(f"Scanning {len(targets)} Ollama model file(s){'' if filter_term else ' and LM Studio downloads'} with gguf-radar...")
+    results = scanner.scan(paths)
+    flagged = problems(results, accepted_scan_findings())
+    clean = sum(result.verdict == 'CLEAN' for result in results)
+    reviewed = len(results) - clean - len(flagged)
+    print(f"{clean} clean, {reviewed} accepted after review (scan_reviewed.yaml), {len(flagged)} need attention")
+    for result in flagged:
+        names = ', '.join(targets.get(Path(result.target), []))
+        print(f"  {result.verdict}: {result.target}{f'  ({names})' if names else ''}")
+    if flagged:
+        sys.exit(2)
 
 
 def cmd_sync(args: list[str]):
@@ -1182,6 +1257,7 @@ def main():
         'show': cmd_show,
         'update': cmd_update,
         'sync': cmd_sync,
+        'scan': cmd_scan,
         'run': cmd_run,
         'stats': cmd_stats,
         'help': cmd_help,
