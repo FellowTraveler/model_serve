@@ -52,7 +52,7 @@ def test_missing_file_excludes_nothing(tmp_path):
 def test_repo_list_parses_and_has_the_ollama_only_models():
     repo_list = BridgeExcludeList(Path(bridge_exclude.__file__).parent / "bridge_exclude.yaml")
     names = repo_list.names()
-    assert "gemma4:26b-a4b-it-q4_K_M" in names
+    assert "gemma4:31b-it-q4_K_M" in names
     assert all(isinstance(name, str) and name for name in repo_list.quarantined())
 
 
