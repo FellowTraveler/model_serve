@@ -10,6 +10,7 @@ Supports:
 - Ollama: /api/ps endpoint, keep_alive:0 for unloading
 """
 
+import math
 import os
 import sys
 import time
@@ -26,8 +27,28 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-# llama-server --metrics counters that only grow when the model serves a request.
-LLAMA_SERVER_ACTIVITY_METRICS = ("llamacpp:prompt_tokens_total", "llamacpp:tokens_predicted_total")
+# llama-server --metrics counters that advance when the model completes work.
+LLAMA_SERVER_ACTIVITY_METRICS = (
+    "llamacpp:prompt_tokens_total",
+    "llamacpp:tokens_predicted_total",
+)
+# llama-server --metrics gauges that are > 0 while requests are active or queued.
+LLAMA_SERVER_INFLIGHT_METRICS = (
+    "llamacpp:requests_processing",
+    "llamacpp:requests_deferred",
+)
+
+
+@dataclass(frozen=True)
+class LlamaServerActivity:
+    """Snapshot of a llama-server's completed-work counters and in-flight requests."""
+    counters: tuple[str, ...]
+    requests_processing: int
+    requests_deferred: int
+
+    @property
+    def is_busy(self) -> bool:
+        return self.requests_processing > 0 or self.requests_deferred > 0
 
 
 @dataclass
@@ -38,6 +59,8 @@ class LoadedModel:
     last_used: float  # when the model last served a request (or was first seen)
     size_bytes: int = 0  # VRAM size if known
     activity: object = None  # backend usage marker; a change means the model was used
+    busy: bool = False  # True while backend reports active/queued work or unreadable state
+    in_flight: Optional[tuple[int, int]] = None  # (processing, deferred) for llama-swap
 
 
 class ModelTracker:
@@ -48,20 +71,35 @@ class ModelTracker:
         self.models: dict[str, LoadedModel] = {}
 
     def observe(self, name: str, backend: str, activity, size_bytes: int = 0, now: Optional[float] = None):
-        """Record a loaded model; it counts as used when its activity marker changes.
+        """Record a loaded model; it counts as used while busy or when its marker changes.
 
-        A missing marker (None) counts as use, so a model we can't see into is never
-        mistaken for idle.
+        A missing marker (None) counts as busy/in-use, so a model we can't see into is
+        never mistaken for idle.
         """
         now = time.time() if now is None else now
+        if isinstance(activity, LlamaServerActivity):
+            marker = activity.counters
+            is_busy = activity.is_busy
+            in_flight = (activity.requests_processing, activity.requests_deferred)
+        else:
+            marker = activity
+            is_busy = activity is None
+            in_flight = None
+
         model = self.models.get(name)
         if model is None:
-            self.models[name] = LoadedModel(name, backend, now, size_bytes, activity)
+            self.models[name] = LoadedModel(
+                name, backend, now, size_bytes, marker, busy=is_busy, in_flight=in_flight
+            )
             logger.info(f"Tracking new {backend} model: {name}")
             return
-        if activity is None or activity != model.activity:
+
+        was_busy = model.busy
+        if is_busy or was_busy or marker != model.activity:
             model.last_used = now
-            model.activity = activity
+            model.activity = marker
+        model.busy = is_busy
+        model.in_flight = in_flight
         if size_bytes:
             model.size_bytes = size_bytes
 
@@ -89,17 +127,20 @@ class ModelTracker:
             self.observe(name, "ollama", m.get("expires_at"), m.get("size_vram", 0))
         self.forget_missing("ollama", running_names)
 
-    def get_lru_candidate(self, min_age_seconds: float = 5.0) -> Optional[LoadedModel]:
+    def get_lru_candidate(
+        self, min_age_seconds: float = 5.0, now: Optional[float] = None
+    ) -> Optional[LoadedModel]:
         """
-        Get the least recently used model that's old enough to unload.
+        Get the least recently used idle model that's old enough to unload.
 
         Args:
             min_age_seconds: Don't unload models used more recently than this
+            now: Optional current timestamp (defaults to time.time())
         """
-        now = time.time()
+        now = time.time() if now is None else now
         candidates = [
             m for m in self.models.values()
-            if (now - m.last_used) >= min_age_seconds
+            if not m.busy and (now - m.last_used) >= min_age_seconds
         ]
 
         if not candidates:
@@ -122,22 +163,39 @@ def get_config():
     }
 
 
-def get_llama_server_activity(proxy_url: str) -> Optional[tuple]:
-    """Read a llama-server's request counters from /metrics; None if unreadable."""
+def _parse_inflight_count(raw: str) -> Optional[int]:
+    """Parse a non-negative finite Prometheus gauge value; None if invalid."""
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return math.ceil(value)
+
+
+def get_llama_server_activity(proxy_url: str) -> Optional[LlamaServerActivity]:
+    """Read a llama-server's counters and in-flight gauges from /metrics; None if unreadable."""
     try:
         response = requests.get(f"{proxy_url}/metrics", timeout=5)
         response.raise_for_status()
     except requests.exceptions.RequestException as e:
         logger.debug(f"Failed to read metrics from {proxy_url}: {e}")
         return None
+    wanted = set(LLAMA_SERVER_ACTIVITY_METRICS) | set(LLAMA_SERVER_INFLIGHT_METRICS)
     values = {}
     for line in response.text.splitlines():
         parts = line.split()
-        if len(parts) == 2 and parts[0] in LLAMA_SERVER_ACTIVITY_METRICS:
+        if len(parts) == 2 and parts[0] in wanted:
             values[parts[0]] = parts[1]
-    if len(values) != len(LLAMA_SERVER_ACTIVITY_METRICS):
+    if len(values) != len(wanted):
         return None
-    return tuple(values[name] for name in LLAMA_SERVER_ACTIVITY_METRICS)
+    processing = _parse_inflight_count(values[LLAMA_SERVER_INFLIGHT_METRICS[0]])
+    deferred = _parse_inflight_count(values[LLAMA_SERVER_INFLIGHT_METRICS[1]])
+    if processing is None or deferred is None:
+        return None
+    counters = tuple(values[name] for name in LLAMA_SERVER_ACTIVITY_METRICS)
+    return LlamaServerActivity(counters, processing, deferred)
 
 
 def get_llama_swap_models(api_url: str) -> list[tuple[str, object]]:
@@ -153,8 +211,12 @@ def get_llama_swap_models(api_url: str) -> list[tuple[str, object]]:
     running = []
     for entry in data.get('running', []) if isinstance(data, dict) else data:
         if isinstance(entry, dict) and entry.get("model"):
+            state = entry.get("state")
             proxy_url = entry.get("proxy")
-            activity = get_llama_server_activity(proxy_url) if proxy_url else None
+            if state is not None and state != "ready":
+                activity = None
+            else:
+                activity = get_llama_server_activity(proxy_url) if proxy_url else None
             running.append((entry["model"], activity))
     return running
 
@@ -228,6 +290,19 @@ def get_memory_usage() -> float:
     return psutil.virtual_memory().percent
 
 
+def format_model_state(model: LoadedModel, now: Optional[float] = None) -> str:
+    """Format model counters and in-flight state for pressure-event logging."""
+    now = time.time() if now is None else now
+    age = now - model.last_used
+    parts = [f"backend={model.backend}", f"idle={age:.1f}s", f"busy={model.busy}"]
+    if model.in_flight is not None:
+        parts.append(f"processing={model.in_flight[0]}")
+        parts.append(f"deferred={model.in_flight[1]}")
+    if model.activity is not None:
+        parts.append(f"activity={model.activity}")
+    return ", ".join(parts)
+
+
 def main():
     """Main monitoring loop."""
     config = get_config()
@@ -264,18 +339,21 @@ def main():
                     candidate = tracker.get_lru_candidate(config['min_model_age'])
 
                     if candidate:
-                        age = time.time() - candidate.last_used
                         logger.info(
                             f"Unloading LRU candidate: {candidate.name} "
-                            f"(backend: {candidate.backend}, idle: {age:.1f}s)"
+                            f"({format_model_state(candidate)})"
                         )
                         if unload_model(candidate, config):
                             # Remove from tracker immediately
                             del tracker.models[candidate.name]
                     else:
+                        states = "; ".join(
+                            f"{m.name} ({format_model_state(m)})"
+                            for m in tracker.models.values()
+                        )
                         logger.info(
-                            f"No models idle long enough to unload "
-                            f"(min age: {config['min_model_age']}s)"
+                            f"No eligible idle model to unload "
+                            f"(min age: {config['min_model_age']}s; {states})"
                         )
                 else:
                     logger.info("No models currently loaded")
