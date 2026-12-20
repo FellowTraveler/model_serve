@@ -23,6 +23,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 from decision_route import create_decision_router
 from request_log import RequestLogger
 from ollama_routed_models import installed_ollama_models, merge_model_lists, ollama_routed_model_entries
+from remote_backends import DEFAULT_MODELS_TIMEOUT, load_remote_backends
 
 # Configure logging
 logging.basicConfig(
@@ -241,6 +242,21 @@ def load_custom_models():
 
 HARMONY_MODELS = load_harmony_models()
 CUSTOM_MODELS = load_custom_models()
+
+REMOTE_BACKENDS_CONFIG = Path(
+    os.environ.get(
+        "REMOTE_BACKENDS_CONFIG",
+        os.path.join(os.path.dirname(__file__), "remote_backends.yaml"),
+    )
+)
+REMOTE_MODELS_TIMEOUT_SECONDS = float(
+    os.environ.get("REMOTE_MODELS_TIMEOUT_SECONDS", str(DEFAULT_MODELS_TIMEOUT))
+)
+REMOTE_BACKENDS = load_remote_backends(
+    REMOTE_BACKENDS_CONFIG,
+    model_prefix=MODEL_PREFIX,
+    default_timeout_models=REMOTE_MODELS_TIMEOUT_SECONDS,
+)
 
 
 def get_model_backend(model: str) -> str:
@@ -1648,12 +1664,29 @@ async def chat_completions(request: Request):
 
     model = body.get("model", "")
     stream = body.get("stream", False)
-    backend = get_model_backend(model)
 
     # Log request for debugging
     user_agent = request.headers.get("user-agent", "unknown")
     log_request("/v1/chat/completions", body, source=user_agent)
 
+    remote = REMOTE_BACKENDS.resolve_model(model)
+    if remote is not None:
+        remote_backend, upstream_model = remote
+        logger.info(
+            f"Chat completion request: model={model}, stream={stream}, "
+            f"backend=remote:{remote_backend.name}, upstream_model={upstream_model}"
+        )
+        return await REMOTE_BACKENDS.proxy_request(
+            remote_backend,
+            upstream_model,
+            "/v1/chat/completions",
+            body,
+            stream,
+            json_response_from_backend,
+            REQUEST_LOGGER.response_log_path(model) if stream else None,
+        )
+
+    backend = get_model_backend(model)
     logger.info(f"Chat completion request: model={model}, stream={stream}, backend={backend}, harmony={is_harmony_model(model)}")
 
     # Route based on backend and model type
@@ -1722,7 +1755,20 @@ async def chat_completions(request: Request):
 async def completions(request: Request):
     """Legacy completions endpoint - passthrough only."""
     body = await request.json()
+    model = body.get("model", "")
     stream = body.get("stream", False)
+    remote = REMOTE_BACKENDS.resolve_model(model)
+    if remote is not None:
+        remote_backend, upstream_model = remote
+        return await REMOTE_BACKENDS.proxy_request(
+            remote_backend,
+            upstream_model,
+            "/v1/completions",
+            body,
+            stream,
+            json_response_from_backend,
+            REQUEST_LOGGER.response_log_path(model) if stream else None,
+        )
     return await proxy_openai_endpoint("/v1/completions", body, stream)
 
 
@@ -1731,6 +1777,18 @@ async def embeddings(request: Request):
     """Embeddings endpoint - routes embedding models to Ollama."""
     body = await request.json()
     model = body.get("model", "")
+
+    remote = REMOTE_BACKENDS.resolve_model(model)
+    if remote is not None:
+        remote_backend, upstream_model = remote
+        return await REMOTE_BACKENDS.proxy_request(
+            remote_backend,
+            upstream_model,
+            "/v1/embeddings",
+            body,
+            False,
+            json_response_from_backend,
+        )
 
     if is_embedding_model(model):
         # Route embedding models to Ollama
@@ -1764,7 +1822,8 @@ app.include_router(create_decision_router(
 
 @app.get("/v1/models")
 async def list_models():
-    """List available models: llama-swap's, plus the installed models routed to Ollama."""
+    """List available models: llama-swap's, installed Ollama routes, and configured remote backends."""
+    created = int(datetime.now().timestamp())
     async with httpx.AsyncClient(timeout=30) as client:
         try:
             resp = await client.get(f"{LLAMA_SWAP_BASE}/v1/models")
@@ -1782,10 +1841,15 @@ async def list_models():
             tags.raise_for_status()
             installed = installed_ollama_models(tags.json())
         except (httpx.HTTPError, ValueError) as e:
-            logger.warning(f"Ollama model list unavailable, listing llama-swap models only: {e}")
-            return json_response_from_backend(resp)
-    extra = ollama_routed_model_entries(CUSTOM_MODELS, installed, MODEL_PREFIX, int(datetime.now().timestamp()))
-    return JSONResponse(content=merge_model_lists(resp.json(), extra))
+            logger.warning(f"Ollama model list unavailable, listing other backends only: {e}")
+            installed = None
+    extra = (
+        ollama_routed_model_entries(CUSTOM_MODELS, installed, MODEL_PREFIX, created)
+        if installed is not None
+        else []
+    )
+    remote_entries = await REMOTE_BACKENDS.discover_models(created)
+    return JSONResponse(content=merge_model_lists(resp.json(), extra + remote_entries))
 
 
 # ============================================================================
@@ -1805,9 +1869,27 @@ async def anthropic_messages(request: Request):
     - message_delta, message_stop
     """
     body = await request.json()
+    model = body.get("model", "")
     stream = body.get("stream", False)
 
-    logger.info(f"Anthropic messages request: model={body.get('model', '')}, stream={stream}")
+    remote = REMOTE_BACKENDS.resolve_model(model)
+    if remote is not None:
+        remote_backend, upstream_model = remote
+        logger.info(
+            f"Anthropic messages request: model={model}, stream={stream}, "
+            f"backend=remote:{remote_backend.name}, upstream_model={upstream_model}"
+        )
+        return await REMOTE_BACKENDS.proxy_request(
+            remote_backend,
+            upstream_model,
+            "/v1/messages",
+            body,
+            stream,
+            json_response_from_backend,
+            REQUEST_LOGGER.response_log_path(model) if stream else None,
+        )
+
+    logger.info(f"Anthropic messages request: model={model}, stream={stream}")
 
     url = f"{LLAMA_SWAP_BASE}/v1/messages"
     async with httpx.AsyncClient(timeout=None) as client:

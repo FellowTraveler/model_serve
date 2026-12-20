@@ -1,5 +1,6 @@
 # Environment files (may contain sensitive config)
 .env
+remote_backends.yaml
 
 # Auto-generated config (contains machine-specific paths)
 config.yaml

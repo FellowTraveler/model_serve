@@ -1,0 +1,17 @@
+# Remote OpenAI-compatible backends (copy to remote_backends.yaml; gitignored).
+#
+# Models are discovered dynamically from each backend's GET /v1/models and
+# exposed through harmony_proxy as: {MODEL_PREFIX}<name>/<upstream_model_id>
+#
+# Store API keys in macOS Keychain (never in this file):
+#   read -rs "?Paste key: " K; echo
+#   security add-generic-password -U -a "$USER" -s apikey:REMOTE_API_KEY \
+#     -l apikey:REMOTE_API_KEY -T /usr/bin/security -w "$K"
+#   echo "stored ${#K} chars"; unset K
+
+backends:
+  # example:
+  #   base_url: http://gpu-box.local:8080/v1
+  #   keychain_service: apikey:REMOTE_API_KEY
+  #   # env_var: REMOTE_API_KEY     # optional env var override (Linux / tests)
+  #   # timeout_models: 3           # optional /v1/models discovery timeout (seconds)
