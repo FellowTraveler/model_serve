@@ -90,7 +90,7 @@ models:
     jinja: true
     chat_template_kwargs: '{"enable_thinking": false}'
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 32768
+    ctx_size: 131072
   # e4b and e2b, routed to Ollama under the names their GGUF metadata gives them.
   gemma4-8.0b-q4_k_m:
     backend: ollama
