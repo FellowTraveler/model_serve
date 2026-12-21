@@ -10,3 +10,5 @@ os.environ["REMOTE_BACKENDS_CONFIG"] = os.path.join(
     tempfile.mkdtemp(prefix="model_serve_test_remote_"),
     "remote_backends.yaml",
 )
+os.environ.pop("PROXY_AUTH_KEYCHAIN_SERVICE", None)
+os.environ.pop("PROXY_AUTH_ENV_VAR", None)

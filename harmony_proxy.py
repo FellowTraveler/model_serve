@@ -21,6 +21,7 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
 
 from decision_route import create_decision_router
+from proxy_auth import EXEMPT_PATHS, ProxyAuthConfig, ProxyAuthenticator, auth_error_response
 from request_log import RequestLogger
 from ollama_routed_models import installed_ollama_models, merge_model_lists, ollama_routed_model_entries
 from remote_backends import DEFAULT_MODELS_TIMEOUT, load_remote_backends
@@ -424,6 +425,20 @@ ENC = load_harmony_encoding(HarmonyEncodingName.HARMONY_GPT_OSS)
 
 # FastAPI app
 app = FastAPI(title="Harmony Proxy", description="OpenAI/Anthropic proxy with Harmony support")
+
+# Opt-in client authentication (disabled unless PROXY_AUTH_KEYCHAIN_SERVICE or PROXY_AUTH_ENV_VAR is set)
+PROXY_AUTH = ProxyAuthenticator(ProxyAuthConfig.from_env())
+if PROXY_AUTH.enabled:
+    logger.info("Proxy Bearer token authentication is ENABLED")
+
+
+@app.middleware("http")
+async def enforce_proxy_auth(request: Request, call_next):
+    if PROXY_AUTH.enabled and request.url.path not in EXEMPT_PATHS:
+        allowed, status_code = PROXY_AUTH.verify(request.headers)
+        if not allowed:
+            return auth_error_response(status_code or 401)
+    return await call_next(request)
 
 # Request logs: metadata only unless REQUEST_LOG_BODIES=true; pruned after
 # REQUEST_LOG_RETENTION_DAYS (see request_log.py)
