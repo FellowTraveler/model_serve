@@ -22,8 +22,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ./model rm <name>       # Remove and auto-sync
 ./model list [filter]   # List Ollama models
 ./model list --size     # List Ollama models, largest first (combines with a filter)
-./model list --config   # List llama-swap model names (use these in API calls)
-./model names [filter]  # Show Ollama → llama-swap name mapping (important: names differ)
+./model list --config   # List llama-swap model names and aliases (use these in API calls)
+./model names [filter]  # Show llama-swap model names and alias targets grouped by family
 ./model show <filter>   # Show full generated config for matching models
 ./model sync            # Regenerate config.yaml without restarting
 ./model scan [filter]   # Security-scan models with gguf-radar (every sync scans new files automatically)
@@ -53,11 +53,14 @@ Client (port 5846)
             ├── Embedding models          → Ollama                    [models with "embed" in name]
             ├── Decision models (Jev)     → Ollama                    [POST /v1/systemone; probabilities, decision_route.py]
             ├── lm_studio backend         → LM Studio (port 1234)
+            ├── remote backends           → OpenAI-compatible servers  [remote_backends.py; {MODEL_PREFIX}<name>/<model>]
             └── All other models          → llama-swap (port 5847)    [passthrough]
 ```
 
 **Key files:**
 - `harmony_proxy.py` — the main proxy (routing, Harmony encode/decode, Ollama request/response translation, streaming, tool calls)
+- `remote_backends.py` + `remote_backends.yaml` (gitignored, template in `remote_backends.yaml.example`) — generic OpenAI-compatible remote servers with dynamic `/v1/models` discovery and macOS Keychain auth
+- `proxy_auth.py` — opt-in Bearer / `x-api-key` middleware for `harmony_proxy` (disabled by default; enabled via `PROXY_AUTH_KEYCHAIN_SERVICE` or `PROXY_AUTH_ENV_VAR`)
 - `generate_config.py` — scans `MODELS_DIR/ollama/` for GGUF files, merges `custom_models.yaml`, writes `config.yaml`
 - `pressure_unloader.py` — background daemon; polls llama-swap `/running` and Ollama `/api/ps`; evicts LRU idle model when memory exceeds threshold
 - `model` — CLI script (Python); wraps ollama pull/rm, triggers sync, controls services
@@ -96,7 +99,7 @@ GPT-OSS models require Harmony encoding — a custom format that maps OpenAI mes
 
 ## Environment
 
-All runtime config comes from `.env` (copy `.env.example`). Key variables: `HARMONY_PROXY_PORT` (5846), `LLAMA_SWAP_PORT` (5847), `OLLAMA_BASE`, `MODEL_TTL`, `MEMORY_PRESSURE_THRESHOLD`, `MODELS_DIR`, `MODEL_PREFIX`. Never hardcode these values in code.
+All runtime config comes from `.env` (copy `.env.example`). Key variables: `HARMONY_PROXY_PORT` (5846), `LLAMA_SWAP_PORT` (5847), `OLLAMA_BASE`, `MODEL_TTL`, `MEMORY_PRESSURE_THRESHOLD`, `MODELS_DIR`, `MODEL_PREFIX`, `REMOTE_BACKENDS_CONFIG`, `REMOTE_MODELS_TIMEOUT_SECONDS`, and optional auth `PROXY_AUTH_KEYCHAIN_SERVICE` / `PROXY_AUTH_ENV_VAR`. Never hardcode these values in code.
 
 Request logs (`request_logs/`, `request_log.py`) hold metadata only (time, model, endpoint, counts), never message content, unless `REQUEST_LOG_BODIES=true` is set for debugging; they're private (0700/0600) and pruned after `REQUEST_LOG_RETENTION_DAYS` (7). Tests write to a temp folder (`tests/conftest.py`).
 

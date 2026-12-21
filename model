@@ -14,8 +14,8 @@ Usage:
     ./model rm --filter <term>     Bulk-remove all models matching term (with confirmation)
     ./model list [filter]          List Ollama models (optional filter)
     ./model list --size [filter]   List Ollama models, largest first
-    ./model list --config [filter] List llama-swap model names from config
-    ./model names [filter]         Show Ollama → llama-swap name mapping
+    ./model list --config [filter] List llama-swap model names and aliases from config (filter matches either)
+    ./model names [filter]         Show llama-swap model names and aliases grouped by family
     ./model show <filter>          Show full config for matching models
     ./model sync                   Just sync and regenerate config
     ./model run <model-name>       Run a model interactively (passthrough to ollama)
@@ -32,8 +32,8 @@ Examples:
     ./model rm --filter gemma3     # Remove all gemma3 variants (with confirmation)
     ./model list derestricted      # Filter Ollama models by name
     ./model list --size qwen       # Show qwen models, largest first
-    ./model list --config gemma    # Show llama-swap names matching 'gemma'
-    ./model names qwen             # Show name mapping for qwen models
+    ./model list --config gemma    # Show llama-swap names & aliases matching 'gemma'
+    ./model names gemma4           # Show grouped names & alias targets matching 'gemma4'
     ./model show gemma3:12         # Show full config for matching models
     ./model update                 # Re-pull all models, save update_report.md if anything changed
     ./model update qwen3:8b-q8_0   # Re-pull one model and report changes

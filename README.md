@@ -105,11 +105,11 @@ The Harmony proxy listens on port 5846 by default - this is the client-facing en
 ./model list
 ./model list qwen
 
-# List llama-swap model names from config
+# List llama-swap model names and configured aliases from config
 ./model list --config
 ./model list --config gemma
 
-# Show Ollama → llama-swap name mapping
+# Show grouped llama-swap model names and alias targets
 ./model names gemma
 
 # Show full config for a model (all settings)
@@ -199,6 +199,10 @@ curl -X POST "http://127.0.0.1:5847/unload?model=ms/gemma3:12.2b-q8_0"
 | `HARMONY_MODELS_CONFIG` | harmony_models.yaml | Path to Harmony models config file |
 | `LM_STUDIO_BASE` | http://127.0.0.1:1234 | LM Studio backend URL (for models with `backend: lm_studio`) |
 | `LMS_CLI_PATH` | lms | Path to LM Studio CLI (for auto-start) |
+| `REMOTE_BACKENDS_CONFIG` | remote_backends.yaml | Optional gitignored YAML listing remote OpenAI-compatible backends |
+| `REMOTE_MODELS_TIMEOUT_SECONDS` | 3 | Timeout (seconds) for remote `/v1/models` discovery |
+| `PROXY_AUTH_KEYCHAIN_SERVICE` | (unset) | Optional macOS Keychain service name to require Bearer/`x-api-key` auth on the proxy |
+| `PROXY_AUTH_ENV_VAR` | (unset) | Optional env var name for proxy Bearer/`x-api-key` auth (tests / Linux) |
 
 ### Models Directory Structure
 
@@ -352,7 +356,34 @@ Available settings:
 - **Coding**: `--top-nsigma 1.5 --min-p 0.05 --temp 0.4`
 - **Mistral models**: Use `--temp 0.7` (these models prefer lower temperature)
 
-After editing, run `./model sync` to regenerate config. If llama-swap is running and the config changed, it will automatically restart to pick up the new settings.
+After editing, run `./model sync` to regenerate config. If llama-swap is running and the config changed, it will automatically restart to pick up the new settings. Configured `aliases:` are exposed in `GET /v1/models` (with `meta.llamaswap.type: "alias"` and `meta.llamaswap.modelID`) as well as `./model list --config` and `./model names`.
+
+### Remote OpenAI-Compatible Backends (Optional)
+
+You can expose models hosted on external/LAN OpenAI-compatible servers (vLLM, remote llama-server, LiteLLM, etc.) through the same port without committing private URLs or keys to git:
+
+1. Copy `remote_backends.yaml.example` to `remote_backends.yaml` (gitignored) and define one or more named backends:
+   ```yaml
+   backends:
+     gpu:
+       base_url: http://gpu-box.local:8080/v1
+       keychain_service: apikey:GPU_API_KEY
+   ```
+2. Store the API key in macOS Keychain (never in the YAML file; `harmony_proxy` queries `/usr/bin/security` directly so `launchd` services work without shell env vars, and refreshes once on HTTP 401):
+   ```zsh
+   read -rs "?Paste key: " K; echo; security add-generic-password -U -a "$USER" -s apikey:GPU_API_KEY -l apikey:GPU_API_KEY -T /usr/bin/security -w "$K"; echo "stored ${#K} chars"; unset K
+   ```
+3. Restart `model_serve`. Models from each remote backend's `GET /v1/models` are discovered dynamically and exposed as `{MODEL_PREFIX}<name>/<upstream_model_id>` (e.g. `ms/gpu/qwen3-72b`). If a remote host is offline, local models continue working normally.
+
+### Optional Proxy Authentication
+
+By default, `harmony_proxy` binds to `127.0.0.1` with no client authentication. To require a Bearer token (or `x-api-key` header) on all routes except `/health`:
+
+1. Store a dedicated random key in macOS Keychain:
+   ```zsh
+   K=$(openssl rand -hex 32); security add-generic-password -U -a "$USER" -s apikey:MODEL_SERVE_API_KEY -l apikey:MODEL_SERVE_API_KEY -T /usr/bin/security -w "$K"; echo "stored ${#K} chars"; unset K
+   ```
+2. Set `PROXY_AUTH_KEYCHAIN_SERVICE=apikey:MODEL_SERVE_API_KEY` (or `PROXY_AUTH_ENV_VAR=MODEL_SERVE_API_KEY` on Linux) in `.env` and restart `model_serve`. When enabled, auth fails closed (`503`) if the secret cannot be loaded.
 
 ### Run as System Service (Recommended)
 
@@ -419,6 +450,8 @@ model_serve/
 ├── setup_service.sh           # Install as system service (launchd/systemd)
 ├── setup_cron.sh              # Cron-based keep-alive (fallback)
 ├── harmony_proxy.py           # Client-facing proxy (Harmony, MXFP4 routing, tool calls)
+├── remote_backends.py         # Generic remote OpenAI-compatible backends + Keychain auth
+├── proxy_auth.py              # Optional Bearer / x-api-key authentication middleware
 ├── generate_config.py         # Discover models → config.yaml
 ├── sync_bridge.sh             # Sync wrapper with PATH setup (used by sync_loop.sh)
 ├── sync_loop.sh               # Periodic sync loop (used by start.sh)
@@ -427,6 +460,7 @@ model_serve/
 ├── lm-studio-ollama-bridge/   # Submodule: Ollama-LM Studio sync tool
 ├── config.yaml                # Auto-generated llama-swap config (git-ignored)
 ├── custom_models.yaml         # Your custom model settings
+├── remote_backends.yaml.example # Template for remote_backends.yaml (git-ignored)
 ├── .env.example               # Environment template
 └── .env                       # Your local config (git-ignored)
 ```
