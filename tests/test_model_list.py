@@ -75,3 +75,44 @@ class TestListSize:
     def test_without_size_keeps_ollama_order(self, capsys):
         lines = run_list(capsys, ['qwen'])
         assert model_names(lines) == ['qwen3.5:9b-q4_K_M', 'qwen3.6:35b-a3b-q4_K_M']
+
+
+SAMPLE_CONFIG = {
+    'models': {
+        'ms/hf.co-google-gemma-4-26b-a4b-it-qat-q4_0-gguf-25.2b-latest': {
+            'cmd': 'llama-server --ctx-size 131072 --parallel 1',
+            'aliases': ['ms/gemma4-26b-a4b-it-q4_k_m'],
+        },
+        'ms/qwen3-4.0b-q8_0': {
+            'cmd': 'llama-server --ctx-size 32768 --parallel 1',
+        },
+    }
+}
+
+
+class TestConfigAliasVisibility:
+    def test_list_config_shows_aliases_with_target(self, capsys):
+        with patch.object(model_cli, 'load_config', return_value=SAMPLE_CONFIG):
+            model_cli.cmd_list(['--config'])
+        out = capsys.readouterr().out
+        assert 'ms/hf.co-google-gemma-4-26b-a4b-it-qat-q4_0-gguf-25.2b-latest' in out
+        assert (
+            'ms/gemma4-26b-a4b-it-q4_k_m' in out
+            and 'alias of ms/hf.co-google-gemma-4-26b-a4b-it-qat-q4_0-gguf-25.2b-latest' in out
+        )
+        assert '(2 models, 1 alias)' in out
+
+    def test_list_config_filter_matches_alias_name(self, capsys):
+        with patch.object(model_cli, 'load_config', return_value=SAMPLE_CONFIG):
+            model_cli.cmd_list(['--config', 'gemma4'])
+        out = capsys.readouterr().out
+        assert 'ms/gemma4-26b-a4b-it-q4_k_m' in out
+        assert 'alias of ms/hf.co-google-gemma-4-26b-a4b-it-qat-q4_0-gguf-25.2b-latest' in out
+        assert 'ms/qwen3-4.0b-q8_0' not in out
+
+    def test_names_shows_configured_aliases_with_target(self, capsys):
+        with patch.object(model_cli, 'load_config', return_value=SAMPLE_CONFIG):
+            model_cli.cmd_names(['gemma4'])
+        out = capsys.readouterr().out
+        assert 'ms/gemma4-26b-a4b-it-q4_k_m' in out
+        assert '(alias of ms/hf.co-google-gemma-4-26b-a4b-it-qat-q4_0-gguf-25.2b-latest)' in out

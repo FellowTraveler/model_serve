@@ -694,8 +694,30 @@ def cmd_list(args: list[str]):
     ollama_list(filter_term, sort_by_size)
 
 
+def _extract_ctx_size(model_config: dict) -> str:
+    """Extract formatted --ctx-size from a model's llama-server cmd."""
+    cmd = model_config.get('cmd', '')
+    if '--ctx-size' in cmd:
+        try:
+            parts = cmd.split('--ctx-size')[1].split()
+            return f"{int(parts[0]):,}"
+        except (ValueError, IndexError):
+            pass
+    return '-'
+
+
+def _iter_config_entries(models: dict):
+    """Yield (name, model_config, alias_target) for every model and configured alias."""
+    entries = []
+    for model_name, model_config in models.items():
+        entries.append((model_name, model_config, None))
+        for alias in model_config.get('aliases') or []:
+            entries.append((alias, model_config, model_name))
+    return sorted(entries, key=lambda item: item[0])
+
+
 def cmd_list_config(filter_term: str = None):
-    """List model names from config.yaml (llama-swap names)."""
+    """List model names and configured aliases from config.yaml (llama-swap names)."""
     config = load_config()
     models = config.get('models', {})
 
@@ -706,29 +728,32 @@ def cmd_list_config(filter_term: str = None):
     print(f"{'MODEL NAME':<60} {'CTX':>8}")
     print("=" * 70)
 
-    count = 0
-    for model_name, model_config in sorted(models.items()):
-        if filter_term and filter_term.lower() not in model_name.lower():
-            continue
+    model_count = 0
+    alias_count = 0
+    for name, model_config, alias_target in _iter_config_entries(models):
+        if filter_term:
+            needle = filter_term.lower()
+            haystack = f"{name} {alias_target or ''}".lower()
+            if needle not in haystack:
+                continue
 
-        # Extract ctx_size from cmd
-        cmd = model_config.get('cmd', '')
-        ctx_size = '-'
-        if '--ctx-size' in cmd:
-            try:
-                parts = cmd.split('--ctx-size')[1].split()
-                ctx_size = f"{int(parts[0]):,}"
-            except:
-                pass
+        ctx_size = _extract_ctx_size(model_config)
+        if alias_target:
+            print(f"{name:<60} {ctx_size:>8}  -> alias of {alias_target}")
+            alias_count += 1
+        else:
+            print(f"{name:<60} {ctx_size:>8}")
+            model_count += 1
 
-        print(f"{model_name:<60} {ctx_size:>8}")
-        count += 1
-
-    print(f"\n({count} models" + (f" matching '{filter_term}'" if filter_term else "") + ")")
+    parts = [f"{model_count} model{'s' if model_count != 1 else ''}"]
+    if alias_count:
+        parts.append(f"{alias_count} alias{'es' if alias_count != 1 else ''}")
+    suffix = f" matching '{filter_term}'" if filter_term else ""
+    print(f"\n({', '.join(parts)}{suffix})")
 
 
 def cmd_names(args: list[str]):
-    """Show llama-swap model names (what to use in API requests)."""
+    """Show llama-swap model names and aliases (what to use in API requests)."""
     config = load_config()
     models = config.get('models', {})
     filter_term = args[0] if args else None
@@ -739,46 +764,45 @@ def cmd_names(args: list[str]):
 
     prefix = os.environ.get('MODEL_PREFIX', 'ms/')
 
-    # Group models by family (first part of name before colon or dash)
+    # Group models and aliases by family (first part of name before colon or dash)
     families = {}
-    for llama_swap_name, model_config in models.items():
-        # Remove prefix
-        if prefix and llama_swap_name.startswith(prefix):
-            base_name = llama_swap_name[len(prefix):]
-        else:
-            base_name = llama_swap_name
+    for llama_swap_name, model_config, alias_target in _iter_config_entries(models):
+        base_name = llama_swap_name[len(prefix):] if prefix and llama_swap_name.startswith(prefix) else llama_swap_name
 
-        # Apply filter
-        if filter_term and filter_term.lower() not in llama_swap_name.lower():
-            continue
+        if filter_term:
+            needle = filter_term.lower()
+            if needle not in f"{llama_swap_name} {alias_target or ''}".lower():
+                continue
 
-        # Get family name (before first colon)
         family = base_name.split(':')[0] if ':' in base_name else base_name.split('-')[0]
-
-        if family not in families:
-            families[family] = []
-        families[family].append((llama_swap_name, model_config))
+        families.setdefault(family, []).append((llama_swap_name, model_config, alias_target))
 
     if not families:
         print(f"No models matching '{filter_term}'")
         return
 
-    count = 0
+    model_count = 0
+    alias_count = 0
     for family in sorted(families.keys()):
         print(f"\n{family}:")
-        for llama_swap_name, model_config in sorted(families[family]):
+        for llama_swap_name, model_config, alias_target in families[family]:
             description = model_config.get('description', '')
-
-            # Show alias info if present
-            if description.startswith('alias of '):
-                alias_target = description.split('|')[0].replace('alias of ', '').strip()
+            if alias_target:
                 print(f"  {llama_swap_name:<50} (alias of {alias_target})")
+                alias_count += 1
+            elif description.startswith('alias of '):
+                legacy_target = description.split('|')[0].replace('alias of ', '').strip()
+                print(f"  {llama_swap_name:<50} (alias of {legacy_target})")
+                model_count += 1
             else:
-                # Extract size from name for display
                 print(f"  {llama_swap_name}")
-            count += 1
+                model_count += 1
 
-    print(f"\n({count} models" + (f" matching '{filter_term}'" if filter_term else "") + ")")
+    parts = [f"{model_count} model{'s' if model_count != 1 else ''}"]
+    if alias_count:
+        parts.append(f"{alias_count} alias{'es' if alias_count != 1 else ''}")
+    suffix = f" matching '{filter_term}'" if filter_term else ""
+    print(f"\n({', '.join(parts)}{suffix})")
     print(f"\nUse these names in API requests and custom_models.yaml (without {prefix} prefix for yaml)")
 
 
