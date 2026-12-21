@@ -162,6 +162,7 @@ def generate_config(models: list[tuple[str, str, str]], config: dict, custom_mod
     llama_swap_config = {
         'listen': f"{config['bind_host']}:{config['llama_swap_port']}",
         'captureBuffer': config['capture_buffer_mb'],
+        'includeAliasesInList': True,
         'models': {}
     }
 

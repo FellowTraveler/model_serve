@@ -57,3 +57,4 @@ class TestAliases(unittest.TestCase):
         entry = generated['models'][f'{prefix}gemma-4-26b-qat']
         self.assertEqual(entry['aliases'], [f'{prefix}gemma4-26b-a4b-it-q4_k_m'])
         self.assertNotIn(f'{prefix}gemma4-26b-a4b-it-q4_k_m', generated['models'])  # no second process
+        self.assertTrue(generated['includeAliasesInList'])
