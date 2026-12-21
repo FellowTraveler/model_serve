@@ -112,6 +112,11 @@ The Harmony proxy listens on port 5846 by default - this is the client-facing en
 # Show grouped llama-swap model names and alias targets
 ./model names gemma
 
+# Show, set, or clear ms/default (works across all backends; no restart needed)
+./model default
+./model default ms/gemma4-26b-a4b-it-q4_k_m
+./model default --clear
+
 # Show full config for a model (all settings)
 ./model show gemma3:12
 
@@ -193,6 +198,7 @@ curl -X POST "http://127.0.0.1:5847/unload?model=ms/gemma3:12.2b-q8_0"
 | `MODELS_DIR` | ~/.cache/lm-studio/models | Where model symlinks are created (see below) |
 | `BRIDGE_SCRIPT` | (bundled) | Path to lm-studio-ollama-bridge (uses submodule by default) |
 | `MODEL_PREFIX` | `ms/` | Prefix for model names to distinguish from Ollama in Open WebUI |
+| `DEFAULT_MODEL` | (unset) | Target for `{MODEL_PREFIX}default` (`ms/default`); set via `./model default <name>` |
 | `DEFAULT_CTX_SIZE` | 8192 | Default context size for models without custom settings |
 | `DEFAULT_PARALLEL` | 1 | Slots per model (1 = single-user, saves memory; 4 = multi-user) |
 | `BRIDGE_SYNC_INTERVAL` | 3600 | Seconds between automatic syncs (when using start.sh) |
@@ -358,6 +364,23 @@ Available settings:
 
 After editing, run `./model sync` to regenerate config. If llama-swap is running and the config changed, it will automatically restart to pick up the new settings. Configured `aliases:` are exposed in `GET /v1/models` (with `meta.llamaswap.type: "alias"` and `meta.llamaswap.modelID`) as well as `./model list --config` and `./model names`.
 
+### Default Model Alias (`ms/default`)
+
+On RAM-constrained laptops, configuring multiple apps (editors, agents, email clients, web UIs) to different models can accidentally load several large models at once. Set a single default model so every app can point at `ms/default` (or `{MODEL_PREFIX}default`) and share one loaded process:
+
+```bash
+# Point ms/default at any local or remote model (takes effect immediately; no restart)
+./model default ms/gemma4-26b-a4b-it-q4_k_m
+
+# Check the current default
+./model default
+
+# Remove ms/default
+./model default --clear
+```
+
+`./model default` updates `DEFAULT_MODEL` in `.env` (gitignored, per-machine). `harmony_proxy` hot-reloads `.env` on change, exposes `ms/default` in `GET /v1/models` with `meta.model_serve.alias_of`, and resolves `ms/default` before routing — so it works seamlessly with `llama-swap`, `ollama`, `mlx`, `lm_studio`, and remote backends alike.
+
 ### Remote OpenAI-Compatible Backends (Optional)
 
 You can expose models hosted on external/LAN OpenAI-compatible servers (vLLM, remote llama-server, LiteLLM, etc.) through the same port without committing private URLs or keys to git:
@@ -450,6 +473,7 @@ model_serve/
 ├── setup_service.sh           # Install as system service (launchd/systemd)
 ├── setup_cron.sh              # Cron-based keep-alive (fallback)
 ├── harmony_proxy.py           # Client-facing proxy (Harmony, MXFP4 routing, tool calls)
+├── default_model.py           # Proxy-level ms/default alias (DEFAULT_MODEL in .env)
 ├── remote_backends.py         # Generic remote OpenAI-compatible backends + Keychain auth
 ├── proxy_auth.py              # Optional Bearer / x-api-key authentication middleware
 ├── generate_config.py         # Discover models → config.yaml

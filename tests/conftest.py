@@ -12,3 +12,8 @@ os.environ["REMOTE_BACKENDS_CONFIG"] = os.path.join(
 )
 os.environ.pop("PROXY_AUTH_KEYCHAIN_SERVICE", None)
 os.environ.pop("PROXY_AUTH_ENV_VAR", None)
+os.environ.pop("DEFAULT_MODEL", None)
+os.environ["DEFAULT_MODEL_ENV_FILE"] = os.path.join(
+    tempfile.mkdtemp(prefix="model_serve_test_default_"),
+    ".env",
+)

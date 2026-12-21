@@ -116,3 +116,34 @@ class TestConfigAliasVisibility:
         out = capsys.readouterr().out
         assert 'ms/gemma4-26b-a4b-it-q4_k_m' in out
         assert '(alias of ms/hf.co-google-gemma-4-26b-a4b-it-qat-q4_0-gguf-25.2b-latest)' in out
+
+    def test_default_command_sets_shows_and_clears_env(self, tmp_path, capsys, monkeypatch):
+        env_file = tmp_path / '.env'
+        env_file.write_text('MODEL_PREFIX=ms/\n')
+        monkeypatch.setattr(model_cli, 'ENV_FILE', env_file)
+        monkeypatch.delenv('DEFAULT_MODEL', raising=False)
+
+        model_cli.cmd_default([])
+        assert 'not set' in capsys.readouterr().out.lower()
+
+        model_cli.cmd_default(['gemma4-26b-a4b-it-q4_k_m'])
+        out = capsys.readouterr().out
+        assert 'ms/default -> ms/gemma4-26b-a4b-it-q4_k_m' in out
+        assert 'DEFAULT_MODEL=ms/gemma4-26b-a4b-it-q4_k_m' in env_file.read_text()
+
+        model_cli.cmd_default([])
+        assert 'ms/default -> ms/gemma4-26b-a4b-it-q4_k_m' in capsys.readouterr().out
+
+        model_cli.cmd_default(['--clear'])
+        assert 'cleared' in capsys.readouterr().out.lower()
+        assert 'DEFAULT_MODEL=' in env_file.read_text()
+
+    def test_list_config_includes_ms_default_when_set(self, tmp_path, capsys, monkeypatch):
+        env_file = tmp_path / '.env'
+        env_file.write_text('MODEL_PREFIX=ms/\nDEFAULT_MODEL=ms/gemma4-26b-a4b-it-q4_k_m\n')
+        monkeypatch.setattr(model_cli, 'ENV_FILE', env_file)
+        with patch.object(model_cli, 'load_config', return_value=SAMPLE_CONFIG):
+            model_cli.cmd_list(['--config', 'default'])
+        out = capsys.readouterr().out
+        assert 'ms/default' in out
+        assert 'alias of ms/gemma4-26b-a4b-it-q4_k_m' in out

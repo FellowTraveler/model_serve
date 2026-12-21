@@ -21,6 +21,7 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
 
 from decision_route import create_decision_router
+from default_model import DefaultModelResolver
 from proxy_auth import EXEMPT_PATHS, ProxyAuthConfig, ProxyAuthenticator, auth_error_response
 from request_log import RequestLogger
 from ollama_routed_models import installed_ollama_models, merge_model_lists, ollama_routed_model_entries
@@ -258,6 +259,29 @@ REMOTE_BACKENDS = load_remote_backends(
     model_prefix=MODEL_PREFIX,
     default_timeout_models=REMOTE_MODELS_TIMEOUT_SECONDS,
 )
+
+DEFAULT_MODEL_ENV_FILE = Path(
+    os.environ.get("DEFAULT_MODEL_ENV_FILE", os.path.join(os.path.dirname(__file__), ".env"))
+)
+DEFAULT_MODEL = DefaultModelResolver(
+    model_prefix=MODEL_PREFIX,
+    env_file=DEFAULT_MODEL_ENV_FILE,
+)
+
+
+def resolve_default_model_body(body: dict) -> tuple[dict, Optional[JSONResponse]]:
+    """Resolve ms/default (or 'default') to DEFAULT_MODEL before backend routing."""
+    model = body.get("model", "")
+    resolved, err = DEFAULT_MODEL.resolve(model)
+    if err is not None:
+        return body, JSONResponse(
+            content={"error": {"message": err, "type": "invalid_request_error"}},
+            status_code=400,
+        )
+    if resolved != model:
+        logger.info(f"Resolved default model alias: {model} -> {resolved}")
+        return {**body, "model": resolved}, None
+    return body, None
 
 
 def get_model_backend(model: str) -> str:
@@ -1677,6 +1701,10 @@ async def chat_completions(request: Request):
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid JSON body")
 
+    body, err_resp = resolve_default_model_body(body)
+    if err_resp is not None:
+        return err_resp
+
     model = body.get("model", "")
     stream = body.get("stream", False)
 
@@ -1770,6 +1798,9 @@ async def chat_completions(request: Request):
 async def completions(request: Request):
     """Legacy completions endpoint - passthrough only."""
     body = await request.json()
+    body, err_resp = resolve_default_model_body(body)
+    if err_resp is not None:
+        return err_resp
     model = body.get("model", "")
     stream = body.get("stream", False)
     remote = REMOTE_BACKENDS.resolve_model(model)
@@ -1791,6 +1822,9 @@ async def completions(request: Request):
 async def embeddings(request: Request):
     """Embeddings endpoint - routes embedding models to Ollama."""
     body = await request.json()
+    body, err_resp = resolve_default_model_body(body)
+    if err_resp is not None:
+        return err_resp
     model = body.get("model", "")
 
     remote = REMOTE_BACKENDS.resolve_model(model)
@@ -1864,6 +1898,9 @@ async def list_models():
         else []
     )
     remote_entries = await REMOTE_BACKENDS.discover_models(created)
+    default_entry = DEFAULT_MODEL.model_entry(created)
+    if default_entry is not None:
+        extra = [default_entry, *extra]
     return JSONResponse(content=merge_model_lists(resp.json(), extra + remote_entries))
 
 
@@ -1884,6 +1921,9 @@ async def anthropic_messages(request: Request):
     - message_delta, message_stop
     """
     body = await request.json()
+    body, err_resp = resolve_default_model_body(body)
+    if err_resp is not None:
+        return err_resp
     model = body.get("model", "")
     stream = body.get("stream", False)
 

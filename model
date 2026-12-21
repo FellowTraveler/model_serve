@@ -16,6 +16,7 @@ Usage:
     ./model list --size [filter]   List Ollama models, largest first
     ./model list --config [filter] List llama-swap model names and aliases from config (filter matches either)
     ./model names [filter]         Show llama-swap model names and aliases grouped by family
+    ./model default [model|--clear] Show, set, or clear ms/default (active immediately, no restart)
     ./model show <filter>          Show full config for matching models
     ./model sync                   Just sync and regenerate config
     ./model run <model-name>       Run a model interactively (passthrough to ollama)
@@ -34,6 +35,7 @@ Examples:
     ./model list --size qwen       # Show qwen models, largest first
     ./model list --config gemma    # Show llama-swap names & aliases matching 'gemma'
     ./model names gemma4           # Show grouped names & alias targets matching 'gemma4'
+    ./model default ms/gemma4-26b-a4b-it-q4_k_m  # Point ms/default at your daily driver
     ./model show gemma3:12         # Show full config for matching models
     ./model update                 # Re-pull all models, save update_report.md if anything changed
     ./model update qwen3:8b-q8_0   # Re-pull one model and report changes
@@ -46,6 +48,7 @@ import subprocess
 from pathlib import Path
 
 from bridge_exclude import BridgeExcludeList
+from default_model import DefaultModelResolver, normalize_target_model, update_env_default_model
 from model_repair import ModelRepairer, RepairError
 from model_scan import (CLEAN, ModelScanner, OllamaModelFiles, ReviewedFindings, ScanCache, ScanResult, problems,
                         scan_ollama_models)
@@ -54,6 +57,7 @@ from ollama_fixes import OllamaModelFixes
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
 LOG_FILE = SCRIPT_DIR / 'model_serve.log'
+ENV_FILE = SCRIPT_DIR / '.env'
 DEFAULT_LOG_MAX_MB = 50
 REEXEC_MARKER = 'MODEL_SERVE_REEXECED'  # set while ./model restarts itself, to stop loops
 
@@ -707,13 +711,51 @@ def _extract_ctx_size(model_config: dict) -> str:
 
 
 def _iter_config_entries(models: dict):
-    """Yield (name, model_config, alias_target) for every model and configured alias."""
+    """Yield (name, model_config, alias_target) for every model, alias, and ms/default."""
     entries = []
+    alias_to_config = {}
     for model_name, model_config in models.items():
         entries.append((model_name, model_config, None))
         for alias in model_config.get('aliases') or []:
             entries.append((alias, model_config, model_name))
+            alias_to_config[alias] = model_config
+
+    prefix = os.environ.get('MODEL_PREFIX', 'ms/')
+    resolver = DefaultModelResolver(model_prefix=prefix, env_file=ENV_FILE)
+    default_target = resolver.target
+    if default_target:
+        target_cfg = models.get(default_target) or alias_to_config.get(default_target) or {}
+        entries.append((resolver.alias_id, target_cfg, default_target))
+
     return sorted(entries, key=lambda item: item[0])
+
+
+def cmd_default(args: list[str]):
+    """Show, set, or clear the proxy-level default model alias (ms/default)."""
+    prefix = os.environ.get('MODEL_PREFIX', 'ms/')
+    resolver = DefaultModelResolver(model_prefix=prefix, env_file=ENV_FILE)
+
+    if not args:
+        target = resolver.target
+        if target:
+            print(f"{resolver.alias_id} -> {target}")
+        else:
+            print(f"{resolver.alias_id} is not set.")
+            print(f"Set it with: ./model default <model-name>")
+        return
+
+    if args[0] == '--clear':
+        update_env_default_model(ENV_FILE, None)
+        print(f"Cleared {resolver.alias_id} in {ENV_FILE} (active immediately; no restart needed)")
+        return
+
+    normalized = normalize_target_model(args[0], prefix)
+    if not normalized:
+        print(f"Error: invalid default model '{args[0]}' (cannot alias {resolver.alias_id} to itself)")
+        sys.exit(1)
+
+    update_env_default_model(ENV_FILE, normalized)
+    print(f"Default model set: {resolver.alias_id} -> {normalized} (active immediately; no restart needed)")
 
 
 def cmd_list_config(filter_term: str = None):
@@ -1332,6 +1374,7 @@ def main():
         'list': cmd_list,
         'ls': cmd_list,
         'names': cmd_names,
+        'default': cmd_default,
         'show': cmd_show,
         'update': cmd_update,
         'sync': cmd_sync,

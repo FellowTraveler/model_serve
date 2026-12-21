@@ -24,6 +24,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ./model list --size     # List Ollama models, largest first (combines with a filter)
 ./model list --config   # List llama-swap model names and aliases (use these in API calls)
 ./model names [filter]  # Show llama-swap model names and alias targets grouped by family
+./model default [name]  # Show, set, or clear ms/default (hot-reloads .env, works across all backends)
 ./model show <filter>   # Show full generated config for matching models
 ./model sync            # Regenerate config.yaml without restarting
 ./model scan [filter]   # Security-scan models with gguf-radar (every sync scans new files automatically)
@@ -59,6 +60,7 @@ Client (port 5846)
 
 **Key files:**
 - `harmony_proxy.py` — the main proxy (routing, Harmony encode/decode, Ollama request/response translation, streaming, tool calls)
+- `default_model.py` — proxy-level `{MODEL_PREFIX}default` (`ms/default`) alias backed by `DEFAULT_MODEL` in `.env` (hot-reloads on `.env` change; works across all backends)
 - `remote_backends.py` + `remote_backends.yaml` (gitignored, template in `remote_backends.yaml.example`) — generic OpenAI-compatible remote servers with dynamic `/v1/models` discovery and macOS Keychain auth
 - `proxy_auth.py` — opt-in Bearer / `x-api-key` middleware for `harmony_proxy` (disabled by default; enabled via `PROXY_AUTH_KEYCHAIN_SERVICE` or `PROXY_AUTH_ENV_VAR`)
 - `generate_config.py` — scans `MODELS_DIR/ollama/` for GGUF files, merges `custom_models.yaml`, writes `config.yaml`
