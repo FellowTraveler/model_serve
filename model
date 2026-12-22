@@ -57,7 +57,7 @@ from ollama_fixes import OllamaModelFixes
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
 LOG_FILE = SCRIPT_DIR / 'model_serve.log'
-ENV_FILE = SCRIPT_DIR / '.env'
+ENV_FILE = Path(os.environ.get('DEFAULT_MODEL_ENV_FILE', str(SCRIPT_DIR / '.env')))
 DEFAULT_LOG_MAX_MB = 50
 REEXEC_MARKER = 'MODEL_SERVE_REEXECED'  # set while ./model restarts itself, to stop loops
 
