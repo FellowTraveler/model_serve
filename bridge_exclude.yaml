@@ -10,7 +10,7 @@
 # every linked file in llama-server (2026-11-19) and comparing LM Studio's
 # bundled llama.cpp, which supports the same architectures (2026-11-30).
 ollama_only:
-  - gemma3:12b-it-qat
+  - gemma4:12b
   - gemma4:31b-it-q8_0
   - gemma4:e2b
   - gemma4:e4b
