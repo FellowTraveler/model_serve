@@ -5,7 +5,7 @@ from harmony_proxy import (
     get_model_ctx_size,
 )
 
-OLLAMA_ROUTED_MODEL = "ms/gemma4-31b-it-q4_k_m"  # an Ollama-routed model with Google samplers
+OLLAMA_ROUTED_MODEL = "ms/gemma4-31b-it-q8_0"  # an Ollama-routed model with Google samplers
 
 
 def test_keeps_model_loaded_for_model_ttl():
@@ -16,7 +16,7 @@ def test_keeps_model_loaded_for_model_ttl():
 
 def test_uses_configured_ollama_name_and_context():
     body = build_ollama_chat_body({"model": OLLAMA_ROUTED_MODEL, "messages": []}, stream=False)
-    assert body["model"] == "gemma4:31b-it-q4_K_M"
+    assert body["model"] == "gemma4:31b-it-q8_0"
     assert body["options"]["num_ctx"] == get_model_ctx_size(OLLAMA_ROUTED_MODEL)
 
 

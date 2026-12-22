@@ -14,14 +14,6 @@ models:
     sampler_args: --temp 0.7 --top-p 0.95 --top-k 40 --repeat-penalty 1.1 --repeat-last-n 64
     ctx_size: 65536
     jinja: false
-  gemma3-3.9b-bf16:
-    jinja: true
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 32768
-  symptoma-medgemma3-27.0b-q4_k_m:
-    jinja: true
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 32768
   # Ollama's registry still serves these in its own format, which llama.cpp
   # can't load (no gemma3.attention.layer_norm_rms_epsilon); route to Ollama.
   translategemma-12.2b-q8_0:
@@ -49,35 +41,15 @@ models:
     ollama_model: "gemma3:12b-it-qat"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 32768
-  gemma3-4.3b-q4_0:
-    backend: ollama
-    ollama_model: "gemma3:4b-it-qat"
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 32768
-  gemma3n-6.9b-q8_0:
-    backend: ollama
-    ollama_model: "gemma3n:e4b-it-q8_0"
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 32768
   gemma3-999.89m-q4_0:
     jinja: true
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 32768
   # Gemma 4 models - via Ollama; max 256K context, practical 128K
   # Official Google sampler recommendations: temp=1.0, top_p=0.95, top_k=64
-  gemma4-31b-it-q4_k_m:
-    backend: ollama
-    ollama_model: "gemma4:31b-it-q4_K_M"
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 131072
   gemma4-31b-it-q8_0:
     backend: ollama
     ollama_model: "gemma4:31b-it-q8_0"
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 131072
-  gemma4-26b-a4b-it-q8_0:
-    backend: ollama
-    ollama_model: "gemma4:26b-a4b-it-q8_0"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 131072
   # Google's official Gemma 4 26B-A4B QAT GGUF (standard format): one file that llama-swap,
@@ -106,11 +78,6 @@ models:
     jinja: true
     sampler_args: --reasoning-budget 0 --top-nsigma 1.5 --min-p 0.05 --temp 1.2
     ctx_size: 65536
-  qwen3-vl-30.5b-q8_0:
-    jinja: true
-    chat_template_kwargs: '{"enable_thinking": false}'
-    sampler_args: --temp 0.6 --top-p 0.95 --top-k 40 --repeat-penalty 1.05
-    ctx_size: 32768
   qwen3-4.0b-q8_0:
     jinja: true
     chat_template_kwargs: '{"enable_thinking": false}'
@@ -147,41 +114,15 @@ models:
     jinja: true
     sampler_args: --temp 0.7 --top-p 0.95 --min-p 0.01 --repeat-penalty 1.05
     ctx_size: 131072
-  qwen3.6-35.5b-q8_0:
-    jinja: true
-    chat_template_kwargs: '{"preserve_thinking": true}'
-    sampler_args: --temp 0.7 --top-p 0.95 --min-p 0.01 --repeat-penalty 1.05
-    ctx_size: 131072
   qwen3.5-9.7b-q4_k_m:
     backend: ollama
     ollama_model: "qwen3.5:9b-q4_K_M"
     sampler_args: --temp 0.7 --top-p 0.95 --min-p 0.01 --repeat-penalty 1.05
     ctx_size: 131072
-  # Qwable-v1: Qwen3.6-35B-A3B finetune - same arch, must route to Ollama
-  # Model card: temp 0.6, top_p 0.9; preserve_thinking for KV cache correctness
-  hf.co-lordx64-qwable-v1-gguf-34.7b-q8_0:
-    backend: ollama
-    ollama_model: "hf.co/lordx64/Qwable-v1-GGUF:Q8_0"
-    chat_template_kwargs: '{"preserve_thinking": true}'
-    sampler_args: --temp 0.6 --top-p 0.9 --min-p 0.01 --repeat-penalty 1.05
-    ctx_size: 131072
-  # Qwen3.8-27B (Unsloth UD-Q8_K_XL, ~29GB) - dense hybrid Gated DeltaNet + Gated Attention with MTP
-  # Runs on llama-server (requires llama.cpp >= b10360 for the qwen3.8 arch).
-  # Samplers: Unsloth thinking-mode recommendation (temp 1.0, top-p 0.95, top-k 20, min-p 0, rep-pen 1.0)
-  # Template defaults reasoning_effort to xhigh - overridden to medium (xhigh wastes tokens);
-  # --reasoning-budget 4096 hard-caps runaway thinking; --reasoning-preserve keeps prior-turn
-  # reasoning in history (avoids KV/DeltaNet-state invalidation, same issue as qwen3.6);
-  # --spec-type draft-mtp enables self-speculative decoding via the model's MTP layer
-  # mmproj: vision projector from the same unsloth repo (ollama hf.co pull skips it,
-  # so it lives in the project mmproj/ dir; download via mmproj/README.md)
-  hf.co-unsloth-qwen3.8-27b-gguf-27.3b-ud-q8_k_xl:
-    jinja: true
-    mmproj: /Users/au/src/model_serve/mmproj/Qwen3.8-27B-mmproj-F16.gguf
-    chat_template_kwargs: '{"reasoning_effort": "medium"}'
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --repeat-penalty 1.0 --reasoning-budget 4096 --reasoning-budget-message "Thinking budget exceeded - finalizing best-effort answer now." --spec-type draft-mtp --reasoning-preserve
-    ctx_size: 131072
   # Qwen3.8-27B-heretic-ara (mradermacher Q8_0) - decensored Qwen3.8-27B (Heretic ARA method;
-  # refusals 0/100 vs 99/100 base, KL 0.0535). Same settings as the unsloth Qwen3.8 entry.
+  # refusals 0/100 vs 99/100 base, KL 0.0535). Dense hybrid Gated DeltaNet + Gated Attention with MTP;
+  # requires llama.cpp >= b10360. Unsloth thinking-mode samplers; reasoning_effort=medium with 4k cap
+  # and --reasoning-preserve; --spec-type draft-mtp for self-speculative decoding; vision mmproj in mmproj/.
   # NOTE: not in Ollama - GGUF placed directly in MODELS_DIR/mradermacher/ (auto-discovered)
   # because Ollama's hf.co pull kept timing out on this repo's slow manifest generation.
   mradermacher-qwen3.8-27b-heretic-ara:
@@ -220,17 +161,6 @@ models:
     jinja: true
     sampler_args: --top-nsigma 1.5 --min-p 0.05 --temp 1.2
     ctx_size: 65536
-  # Ollama-format files llama.cpp can't load (wrong tensor count): route to Ollama.
-  # Ollama has no top-nsigma sampler.
-  mistral-small3.2-24.0b-q8_0:
-    backend: ollama
-    ollama_model: "mistral-small3.2:24b-instruct-2506-q8_0"
-    sampler_args: --min-p 0.05 --temp 0.7
-    ctx_size: 32768
-  qwen3-coder-next-79.7b-q8_0:
-    backend: ollama
-    ollama_model: "qwen3-coder-next:Q8_0"
-    ctx_size: 32768
   # Jev: decision model (capability "decision" only - no chat). Use POST /v1/systemone on
   # the proxy with {"model", "state", "questions"}; it returns probabilities, not text.
   autotrust-jev-9b:
