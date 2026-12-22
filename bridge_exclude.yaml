@@ -18,7 +18,10 @@ ollama_only:
   - medgemma1.5:4b-it-q8_0
   - medgemma1.5:latest
   - medgemma:27b
+  - mistral-5-nano:latest
+  - muse-glimmer-1.5:latest
   - qwen3.5:9b-q4_K_M
+  - qwen4:35b-a3b
   - translategemma:12b-it-q8_0
 
 # Models gguf-radar did not scan clean. ./model pull adds them here, so they are

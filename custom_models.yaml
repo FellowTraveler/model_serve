@@ -139,20 +139,6 @@ models:
     backend: mlx
     mlx_model: mlx-community/Qwen3.8-27B-8bit
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --repeat-penalty 1.0
-  # Muse Glimmer 30B heretic (mradermacher Q8_0) - Meta dense 29.6B multimodal,
-  # hybrid local/global attention, 131k ctx. Samplers per Meta card: temp 1.0, top-p 0.95, top-k 64.
-  # Stock Heretic v1.4.0 rank-1 ablation (refusals 59->11/100, KL 0.0743).
-  # The heretic-plus variant was A/B tested (tools/ab_eval.py, 2026-08-15) and removed:
-  # it refused MORE (18/30 vs 11/30 strict; 11 vs 2 hard refusals), same speed/capability.
-  # Template defaults reasoning_strength to 'high' - override to medium; 4k thinking cap.
-  # mmproj Q8_0 (not F16): the ViT-G/14 encoder is 1.8B params (F16 = 3.7GB), frozen in
-  # both variants, and Q8_0 loss on a vision encoder is negligible.
-  hf.co-mradermacher-muse-glimmer-30b-heretic-gguf-27.9b-q8_0:
-    jinja: true
-    mmproj: /Users/au/src/model_serve/mmproj/Muse-Glimmer-30B-heretic-mmproj-Q8_0.gguf
-    chat_template_kwargs: '{"reasoning_strength": "medium"}'
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64 --reasoning-budget 4096
-    ctx_size: 131072
   llama3.2-3.2b-f16:
     jinja: true
     sampler_args: --top-nsigma 1.5 --min-p 0.05 --temp 1.2
@@ -161,6 +147,22 @@ models:
     jinja: true
     sampler_args: --top-nsigma 1.5 --min-p 0.05 --temp 1.2
     ctx_size: 65536
+  # Ollama MLX-runner models (NVFP4 / MXFP4 safetensors; no llamacpp GGUF variant pulled).
+  muse-glimmer-1.5:
+    backend: ollama
+    ollama_model: "muse-glimmer-1.5:latest"
+    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
+    ctx_size: 131072
+  mistral-5-nano:
+    backend: ollama
+    ollama_model: "mistral-5-nano:latest"
+    sampler_args: --temp 1.0 --top-p 1.0 --min-p 0.005
+    ctx_size: 131072
+  qwen4-35b-a3b:
+    backend: ollama
+    ollama_model: "qwen4:35b-a3b"
+    sampler_args: --top-k 20 --top-p 0.95 --min-p 0.0 --repeat-penalty 1.0
+    ctx_size: 131072
   # Jev: decision model (capability "decision" only - no chat). Use POST /v1/systemone on
   # the proxy with {"model", "state", "questions"}; it returns probabilities, not text.
   autotrust-jev-9b:
