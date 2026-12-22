@@ -74,11 +74,6 @@ models:
     jinja: true
     sampler_args: --reasoning-budget 0 --top-nsigma 1.5 --min-p 0.05 --temp 1.2
     ctx_size: 65536
-  qwen3-751.63m-q4_k_m:
-    jinja: true
-    chat_template_kwargs: '{"enable_thinking": false}'
-    sampler_args: --temp 0.6 --top-p 0.95 --top-k 40 --repeat-penalty 1.05
-    ctx_size: 32768
   # Qwen3.5/3.6. Ollama ships the q8_0 tags as manifest lists with a llama.cpp variant,
   # which llama-swap serves under the GGUF names below; the q4_K_M tags exist only in
   # Ollama's format and route to Ollama.
