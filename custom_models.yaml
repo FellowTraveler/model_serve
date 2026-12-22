@@ -41,10 +41,6 @@ models:
     ollama_model: "gemma3:12b-it-qat"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 32768
-  gemma3-999.89m-q4_0:
-    jinja: true
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 32768
   # Gemma 4 models - via Ollama; max 256K context, practical 128K
   # Official Google sampler recommendations: temp=1.0, top_p=0.95, top_k=64
   gemma4-31b-it-q8_0:
@@ -78,16 +74,6 @@ models:
     jinja: true
     sampler_args: --reasoning-budget 0 --top-nsigma 1.5 --min-p 0.05 --temp 1.2
     ctx_size: 65536
-  qwen3-4.0b-q8_0:
-    jinja: true
-    chat_template_kwargs: '{"enable_thinking": false}'
-    sampler_args: --temp 0.6 --top-p 0.95 --top-k 40 --repeat-penalty 1.05
-    ctx_size: 32768
-  qwen3-2.0b-q4_k_m:
-    jinja: true
-    chat_template_kwargs: '{"enable_thinking": false}'
-    sampler_args: --temp 0.6 --top-p 0.95 --top-k 40 --repeat-penalty 1.05
-    ctx_size: 32768
   qwen3-751.63m-q4_k_m:
     jinja: true
     chat_template_kwargs: '{"enable_thinking": false}'
