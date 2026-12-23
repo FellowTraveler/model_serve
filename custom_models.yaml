@@ -21,21 +21,17 @@ models:
     ollama_model: "translategemma:12b-it-q8_0"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 32768
-  medgemma-27.4b-q4_k_m:
+  # MedGemma 2 (Gemma 4-based NVFP4 MLX via Ollama; vision + tools + thinking)
+  medgemma2-26b:
     backend: ollama
-    ollama_model: "medgemma:27b"
+    ollama_model: "medgemma2:26b"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 32768
-  medgemma1.5-4.3b-q4_k_m:
+    ctx_size: 131072
+  medgemma2-e4b:
     backend: ollama
-    ollama_model: "medgemma1.5:latest"
+    ollama_model: "medgemma2:e4b"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 32768
-  medgemma1.5-4.3b-q8_0:
-    backend: ollama
-    ollama_model: "medgemma1.5:4b-it-q8_0"
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 32768
+    ctx_size: 131072
   # Gemma 4 models - via Ollama; max 256K context, practical 128K
   # Official Google sampler recommendations: temp=1.0, top_p=0.95, top_k=64
   gemma4-12b:

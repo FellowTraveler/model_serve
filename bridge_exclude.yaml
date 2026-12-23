@@ -15,9 +15,8 @@ ollama_only:
   - gemma4:e2b
   - gemma4:e4b
   - gemma4:latest
-  - medgemma1.5:4b-it-q8_0
-  - medgemma1.5:latest
-  - medgemma:27b
+  - medgemma2:26b
+  - medgemma2:e4b
   - mistral-5-nano:latest
   - muse-glimmer-1.5:latest
   - qwen3.5:9b-q4_K_M
