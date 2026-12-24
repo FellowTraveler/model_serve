@@ -58,3 +58,36 @@ class TestAliases(unittest.TestCase):
         self.assertEqual(entry['aliases'], [f'{prefix}gemma4-26b-a4b-it-q4_k_m'])
         self.assertNotIn(f'{prefix}gemma4-26b-a4b-it-q4_k_m', generated['models'])  # no second process
         self.assertTrue(generated['includeAliasesInList'])
+
+
+class TestServerBin(unittest.TestCase):
+    """`server_bin:` lets a model use an alternate llama-server binary."""
+
+    def test_relative_server_bin_resolves_for_model_and_base_model_alias(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            config = get_config()
+        models = [('nvidia-dory2.0-4b-bf16', '/m/dory2.gguf', '/blobs/dory2')]
+        custom = {
+            'nvidia-dory2.0-4b-bf16': {
+                'server_bin': 'bin/llama-server-dory',
+                'ctx_size': 65536,
+                'jinja': True,
+            },
+            'dory2-k4': {
+                'base_model': 'nvidia-dory2.0-4b-bf16',
+                'server_bin': 'bin/llama-server-dory',
+                'ctx_size': 65536,
+                'jinja': True,
+            },
+        }
+        generated = generate_config(models, config, custom)
+        prefix = config['model_prefix']
+        expected_bin = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), '..', 'bin', 'llama-server-dory')
+        )
+        main_cmd = generated['models'][f'{prefix}nvidia-dory2.0-4b-bf16']['cmd']
+        k4_cmd = generated['models'][f'{prefix}dory2-k4']['cmd']
+        self.assertTrue(main_cmd.startswith(f'{expected_bin} --host 127.0.0.1'))
+        self.assertIn('--metrics', main_cmd)
+        self.assertTrue(k4_cmd.startswith(f'{expected_bin} --host 127.0.0.1'))
+        self.assertIn('--metrics', k4_cmd)

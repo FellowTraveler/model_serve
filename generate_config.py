@@ -156,6 +156,17 @@ def load_custom_models(script_dir: Path) -> dict:
         return {}
 
 
+def resolve_server_bin(custom: dict | None, script_dir: Path | None = None) -> str:
+    """Resolve optional per-model llama-server binary (relative paths resolve to script_dir)."""
+    if not custom or not custom.get('server_bin'):
+        return 'llama-server'
+    server_bin = str(custom['server_bin'])
+    if os.path.isabs(server_bin) or '/' not in server_bin:
+        return server_bin
+    base_dir = script_dir if script_dir is not None else Path(__file__).parent
+    return str((base_dir / server_bin).resolve())
+
+
 def generate_config(models: list[tuple[str, str, str]], config: dict, custom_models: dict) -> dict:
     """Generate llama-swap configuration dictionary."""
 
@@ -187,7 +198,8 @@ def generate_config(models: list[tuple[str, str, str]], config: dict, custom_mod
         # Default command (uses symlink path so it auto-updates when Ollama updates model)
         # --parallel: Number of slots (1 = single-user, saves memory)
         # --metrics: Enables /metrics endpoint for monitoring
-        cmd = f"llama-server --host 127.0.0.1 --port ${{PORT}} --model {symlink_path} --ctx-size {ctx_size} --parallel {parallel} --metrics"
+        server_bin = resolve_server_bin(custom)
+        cmd = f"{server_bin} --host 127.0.0.1 --port ${{PORT}} --model {symlink_path} --ctx-size {ctx_size} --parallel {parallel} --metrics"
 
         # Description shows actual blob path for debugging
         model_config = {
@@ -272,7 +284,8 @@ def generate_config(models: list[tuple[str, str, str]], config: dict, custom_mod
             symlink_path, resolved_path = model_paths[base_model]
             ctx_size = custom.get('ctx_size', estimate_ctx_size(symlink_path, config['default_ctx_size']))
 
-            cmd = f"llama-server --host 127.0.0.1 --port ${{PORT}} --model {symlink_path} --ctx-size {ctx_size} --parallel {parallel} --metrics"
+            server_bin = resolve_server_bin(custom)
+            cmd = f"{server_bin} --host 127.0.0.1 --port ${{PORT}} --model {symlink_path} --ctx-size {ctx_size} --parallel {parallel} --metrics"
 
             # Handle jinja flag (server flag, not sampler)
             # llama-server defaults to --jinja enabled, so we need --no-jinja to disable

@@ -116,6 +116,22 @@ models:
     backend: mlx
     mlx_model: mlx-community/Qwen3.8-27B-8bit
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --repeat-penalty 1.0
+  # NVIDIA Nemotron-Labs Dory 2.0 4B BF16 - looped hybrid GDP + attention model (256K ctx,
+  # native tool calling + reasoning). Requires llama.cpp PR #32766 (shan18/llama.cpp
+  # nemotron-academia) until merged upstream; remove server_bin once Homebrew ships dory2.
+  # GGUF placed directly in MODELS_DIR/nvidia/Dory2.0-4B-BF16/ (auto-discovered, single copy).
+  nvidia-dory2.0-4b-bf16:
+    aliases: [dory2]
+    server_bin: bin/llama-server-dory
+    jinja: true
+    sampler_args: -ngl 999 --batch-size 512 --ubatch-size 512 --cache-type-k f16 --cache-type-v f16 --flash-attn on --no-context-shift --reasoning on --temp 1.0 --top-p 0.95 --top-k 0 --min-p 0 --repeat-penalty 1 --override-kv dory2.num_loops=int:2,dory2.recurrent_kv_cache_mode=str:per_loop
+    ctx_size: 131072
+  dory2-k4:
+    base_model: nvidia-dory2.0-4b-bf16
+    server_bin: bin/llama-server-dory
+    jinja: true
+    sampler_args: -ngl 999 --batch-size 512 --ubatch-size 512 --cache-type-k f16 --cache-type-v f16 --flash-attn on --no-context-shift --reasoning on --temp 1.0 --top-p 0.95 --top-k 0 --min-p 0 --repeat-penalty 1 --override-kv dory2.num_loops=int:4,dory2.recurrent_kv_cache_mode=str:last_loop
+    ctx_size: 131072
   # Ollama MLX-runner models (NVFP4 / MXFP4 safetensors; no llamacpp GGUF variant pulled).
   muse-glimmer-1.5:
     backend: ollama
