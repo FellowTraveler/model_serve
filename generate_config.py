@@ -319,11 +319,15 @@ def generate_config(models: list[tuple[str, str, str]], config: dict, custom_mod
 
         # Handle full cmd override (completely custom entry)
         elif 'cmd' in custom:
-            llama_swap_config['models'][prefixed_id] = {
-                'cmd': custom['cmd'],
+            script_dir = str(Path(__file__).parent.resolve())
+            entry = {
+                'cmd': custom['cmd'].replace('${SCRIPT_DIR}', script_dir),
                 'proxy': custom.get('proxy', "http://127.0.0.1:${PORT}"),
                 'ttl': custom.get('ttl', config['model_ttl']),
             }
+            if 'aliases' in custom:
+                entry['aliases'] = [f"{prefix}{alias}" if prefix else alias for alias in custom['aliases']]
+            llama_swap_config['models'][prefixed_id] = entry
 
     return llama_swap_config
 

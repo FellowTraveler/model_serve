@@ -91,3 +91,26 @@ class TestServerBin(unittest.TestCase):
         self.assertIn('--metrics', main_cmd)
         self.assertTrue(k4_cmd.startswith(f'{expected_bin} --host 127.0.0.1'))
         self.assertIn('--metrics', k4_cmd)
+
+
+class TestCustomCmdEntry(unittest.TestCase):
+    """Custom-only `cmd:` entries expand ${SCRIPT_DIR} and attach prefixed aliases."""
+
+    def test_custom_cmd_expands_script_dir_and_aliases(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            config = get_config()
+        custom = {
+            'neutrino-2': {
+                'aliases': ['neutrino2'],
+                'cmd': '${SCRIPT_DIR}/bin/fermion serve neutrino-2 --host 127.0.0.1 --port ${PORT}',
+            },
+        }
+        generated = generate_config([], config, custom)
+        prefix = config['model_prefix']
+        entry = generated['models'][f'{prefix}neutrino-2']
+        repo_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+        self.assertEqual(
+            entry['cmd'],
+            f'{repo_dir}/bin/fermion serve neutrino-2 --host 127.0.0.1 --port ${{PORT}}',
+        )
+        self.assertEqual(entry['aliases'], [f'{prefix}neutrino2'])

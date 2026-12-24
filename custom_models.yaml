@@ -132,6 +132,13 @@ models:
     jinja: true
     sampler_args: -ngl 999 --batch-size 512 --ubatch-size 512 --cache-type-k f16 --cache-type-v f16 --flash-attn on --no-context-shift --reasoning on --temp 1.0 --top-p 0.95 --top-k 0 --min-p 0 --repeat-penalty 1 --override-kv dory2.num_loops=int:4,dory2.recurrent_kv_cache_mode=str:last_loop
     ctx_size: 131072
+  # Fermion Research Neutrino-2 (26.4B looped reasoning model compressed to 4.84 GB for Apple
+  # Silicon + 131 MB lossless draft head; 131K ctx via Fermion-KV, native tool calling).
+  # Served by Fermion's own Metal runtime (`uv tool install fermion-research`, symlinked at
+  # bin/fermion); weights live once in ~/.fermion/models/.
+  neutrino-2:
+    aliases: [neutrino2]
+    cmd: ${SCRIPT_DIR}/bin/fermion serve neutrino-2 --host 127.0.0.1 --port ${PORT} --ctx 131k --kv balanced --effort medium --served-model-name ms/neutrino-2
   # Ollama MLX-runner models (NVFP4 / MXFP4 safetensors; no llamacpp GGUF variant pulled).
   muse-glimmer-1.5:
     backend: ollama
