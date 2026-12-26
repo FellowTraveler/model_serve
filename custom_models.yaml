@@ -139,6 +139,9 @@ models:
   neutrino-2:
     aliases: [neutrino2]
     cmd: ${SCRIPT_DIR}/bin/fermion serve neutrino-2 --host 127.0.0.1 --port ${PORT} --ctx 131k --kv balanced --effort medium --served-model-name ms/neutrino-2
+  neutrino-2-fast:
+    aliases: [neutrino2-fast]
+    cmd: ${SCRIPT_DIR}/bin/fermion serve neutrino-2 --host 127.0.0.1 --port ${PORT} --ctx 131k --kv balanced --effort none --served-model-name ms/neutrino-2-fast
   # Ollama MLX-runner models (NVFP4 / MXFP4 safetensors; no llamacpp GGUF variant pulled).
   muse-glimmer-1.5:
     backend: ollama
