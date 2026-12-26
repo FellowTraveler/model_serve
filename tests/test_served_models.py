@@ -156,3 +156,83 @@ class TestCliListServed:
             text=True,
         )
         assert result.returncode == 0, result.stderr
+
+
+class TestServedModelSize:
+    def test_resolves_blob_ollama_and_fermion_sizes(self, tmp_path):
+        from served_models import ServedModelSizeResolver, parse_served_model
+
+        blob = tmp_path / 'model.gguf'
+        blob.write_bytes(b'x' * 5000)
+        fermion_dir = tmp_path / 'fermion'
+        fermion_dir.mkdir()
+        (fermion_dir / 'neutrino-2-mac.weights').write_bytes(b'y' * 4000)
+        (fermion_dir / 'neutrino-2-draft-mac-v4.weights').write_bytes(b'z' * 1000)
+
+        raw = [
+            {'id': 'ms/gguf-model', 'owned_by': 'llama-swap', 'description': f'blob: {blob}'},
+            {
+                'id': 'ms/ollama-model',
+                'owned_by': 'ollama',
+                'meta': {'model_serve': {'backend': 'ollama', 'ollama_model': 'medgemma2:26b'}},
+            },
+            {'id': 'ms/neutrino-2', 'owned_by': 'llama-swap', 'meta': {'llamaswap': {'type': 'model'}}},
+            {
+                'id': 'ms/default',
+                'owned_by': 'model_serve',
+                'meta': {'model_serve': {'type': 'alias', 'alias_of': 'ms/gguf-model'}},
+            },
+            {
+                'id': 'ms/remote-a/big',
+                'owned_by': 'llamacpp',
+                'meta': {'model_serve': {'backend': 'remote-a', 'remote_model': 'big'}},
+            },
+        ]
+        resolver = ServedModelSizeResolver(
+            ollama_sizes={'medgemma2:26b': 18_000_000_000},
+            fermion_models_dir=fermion_dir,
+        )
+        entries = [resolver.attach(parse_served_model(item)) for item in raw]
+        by_id = {e.model_id: e for e in entries}
+
+        assert by_id['ms/gguf-model'].size_bytes == 5000
+        assert by_id['ms/ollama-model'].size_bytes == 18_000_000_000
+        assert by_id['ms/neutrino-2'].size_bytes == 5000
+        assert by_id['ms/default'].size_bytes is None
+        assert by_id['ms/remote-a/big'].size_bytes is None
+
+    def test_sort_by_size_orders_largest_first_and_unsized_last(self):
+        from served_models import ServedModelEntry, format_served_models
+
+        entries = [
+            ServedModelEntry('ms/small', 'llama-swap', size_bytes=2_000_000_000),
+            ServedModelEntry('ms/default', 'alias', target='alias of ms/large'),
+            ServedModelEntry('ms/large', 'ollama', target='m:large', size_bytes=35_000_000_000),
+            ServedModelEntry('ms/remote-a/x', 'remote-a', target='x'),
+            ServedModelEntry('ms/medium', 'llama-swap', size_bytes=8_240_000_000),
+        ]
+        out = format_served_models(entries, sort_by_size=True)
+        rows = [line.split()[0] for line in out.splitlines()[2:] if line and not line.startswith('(')]
+        assert rows == ['ms/large', 'ms/medium', 'ms/small', 'ms/default', 'ms/remote-a/x']
+        assert '35.0 GB' in out
+        assert '8.2 GB' in out
+
+    def test_cli_list_served_with_size_flag_in_any_order(self, capsys):
+        from served_models import ServedModelEntry
+
+        model_cli = load_model_cli()
+        entries = [
+            ServedModelEntry('ms/a-small', 'llama-swap', size_bytes=1_000_000_000),
+            ServedModelEntry('ms/b-big', 'ollama', target='b:big', size_bytes=20_000_000_000),
+        ]
+        with patch.object(model_cli.ServedModelsClient, 'list_models', return_value=entries):
+            model_cli.cmd_list(['--served', '--size'])
+        lines = capsys.readouterr().out.splitlines()
+        rows = [line.split()[0] for line in lines[2:] if line and not line.startswith('(')]
+        assert rows == ['ms/b-big', 'ms/a-small']
+
+        with patch.object(model_cli.ServedModelsClient, 'list_models', return_value=entries):
+            model_cli.cmd_list(['--size', '--served', 'small'])
+        out = capsys.readouterr().out
+        assert 'ms/a-small' in out
+        assert 'ms/b-big' not in out

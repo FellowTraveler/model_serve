@@ -15,7 +15,8 @@ Usage:
     ./model list [filter]          List Ollama models (optional filter)
     ./model list --size [filter]   List Ollama models, largest first
     ./model list --config [filter] List llama-swap model names and aliases from config (filter matches either)
-    ./model list --served [filter] List ALL live ms/ models across every backend (--all synonym)
+    ./model list --served [--size] [filter]
+                                   List ALL live ms/ models across every backend (--all synonym)
     ./model names [filter]         Show llama-swap model names and aliases grouped by family
     ./model default [model|--clear] Show, set, or clear ms/default (active immediately, no restart)
     ./model show <filter>          Show full config for matching models
@@ -689,10 +690,11 @@ def load_config() -> dict:
 
 def cmd_list(args: list[str]):
     """Handle list command with optional filter."""
+    sort_by_size = '--size' in args
     if '--served' in args or '--all' in args:
-        remaining = [arg for arg in args if arg not in ('--served', '--all')]
+        remaining = [arg for arg in args if arg not in ('--served', '--all', '--size')]
         filter_term = remaining[0] if remaining else None
-        cmd_list_served(filter_term)
+        cmd_list_served(filter_term, sort_by_size=sort_by_size)
         return
 
     # Check for --config flag
@@ -701,13 +703,12 @@ def cmd_list(args: list[str]):
         cmd_list_config(filter_term)
         return
 
-    sort_by_size = '--size' in args
     remaining = [arg for arg in args if arg != '--size']
     filter_term = remaining[0] if remaining else None
     ollama_list(filter_term, sort_by_size)
 
 
-def cmd_list_served(filter_term: str = None):
+def cmd_list_served(filter_term: str = None, sort_by_size: bool = False):
     """List all live ms/ models across llama-swap, Ollama, MLX, and remote backends."""
     try:
         entries = ServedModelsClient().list_models()
@@ -715,7 +716,7 @@ def cmd_list_served(filter_term: str = None):
         print(f"Error: {exc}")
         print("Is the server running? Start it with './model start' or use './model list --config'.")
         sys.exit(1)
-    print(format_served_models(entries, filter_term))
+    print(format_served_models(entries, filter_term, sort_by_size=sort_by_size))
 
 
 def _extract_ctx_size(model_config: dict) -> str:
