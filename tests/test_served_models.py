@@ -86,11 +86,11 @@ class TestServedModelParsingAndFormatting:
         entries = [parse_served_model(m) for m in SAMPLE_MODELS_PAYLOAD]
         out = format_served_models(entries)
 
-        assert 'MODEL NAME' in out and 'BACKEND' in out
+        assert 'MODEL NAME' in out and 'BACKEND' in out and 'TARGET' in out
         assert 'ms/neutrino-2' in out
         assert 'ms/remote-a/deepseek-v4-flash' in out
-        assert '-> medgemma2:26b' in out
-        assert '-> alias of ms/gemma4-26b-a4b-it-q4_k_m' in out
+        assert 'medgemma2:26b' in out
+        assert 'alias of ms/gemma4-26b-a4b-it-q4_k_m' in out
         assert '(4 models, 2 aliases)' in out
 
     def test_filter_matches_model_id_backend_or_target(self):
@@ -236,3 +236,59 @@ class TestServedModelSize:
         out = capsys.readouterr().out
         assert 'ms/a-small' in out
         assert 'ms/b-big' not in out
+
+
+class TestServedTableAlignmentAndCtxFallback:
+    def test_columns_align_with_long_model_names_and_target_header(self):
+        from served_models import ServedModelEntry, format_served_models
+
+        long_name = 'ms/hf.co-mradermacher-glm-4.7-flash-derestricted-gguf-29.9b-q8_0'
+        entries = [
+            ServedModelEntry(long_name, 'llama-swap', size_bytes=31_800_000_000, ctx_size=65536),
+            ServedModelEntry('ms/medgemma2-26b', 'ollama', target='medgemma2:26b', size_bytes=18_000_000_000, ctx_size=131072),
+        ]
+        lines = format_served_models(entries, sort_by_size=True).splitlines()
+        header = lines[0]
+        row1, row2 = lines[2], lines[3]
+
+        assert 'TARGET' in header
+        backend_col = header.index('BACKEND')
+        target_col = header.index('TARGET')
+        assert row1[backend_col:].startswith('llama-swap')
+        assert row2[backend_col:].startswith('ollama')
+        assert row2[target_col:].startswith('medgemma2:26b')
+
+    def test_ctx_size_falls_back_to_config_and_custom_models(self, tmp_path):
+        from served_models import ServedModelSizeResolver, parse_served_model
+
+        config_yaml = tmp_path / 'config.yaml'
+        config_yaml.write_text(
+            "models:\n"
+            "  ms/neutrino-2:\n"
+            "    cmd: /bin/fermion serve neutrino-2 --ctx 131k\n"
+            "  ms/dory2-k4:\n"
+            "    cmd: /bin/llama-server-dory --ctx-size 131072\n"
+        )
+        custom_yaml = tmp_path / 'custom_models.yaml'
+        custom_yaml.write_text(
+            "models:\n"
+            "  medgemma2-26b:\n"
+            "    backend: ollama\n"
+            "    ollama_model: medgemma2:26b\n"
+            "    ctx_size: 131072\n"
+        )
+        resolver = ServedModelSizeResolver(
+            ollama_sizes={},
+            config_path=config_yaml,
+            custom_models_path=custom_yaml,
+        )
+        e_n2 = resolver.attach(parse_served_model({'id': 'ms/neutrino-2', 'owned_by': 'llama-swap'}))
+        e_dory = resolver.attach(parse_served_model({'id': 'ms/dory2-k4', 'owned_by': 'llama-swap'}))
+        e_med = resolver.attach(parse_served_model({
+            'id': 'ms/medgemma2-26b',
+            'owned_by': 'ollama',
+            'meta': {'model_serve': {'backend': 'ollama', 'ollama_model': 'medgemma2:26b'}},
+        }))
+        assert e_n2.ctx_size == 131072
+        assert e_dory.ctx_size == 131072
+        assert e_med.ctx_size == 131072
