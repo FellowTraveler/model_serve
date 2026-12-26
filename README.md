@@ -109,6 +109,10 @@ The Harmony proxy listens on port 5846 by default - this is the client-facing en
 ./model list --config
 ./model list --config gemma
 
+# List all live ms/ models across every backend (llama-swap, Ollama, MLX, remote servers, aliases)
+./model list --served          # or --all
+./model list --served neutrino
+
 # Show grouped llama-swap model names and alias targets
 ./model names gemma
 

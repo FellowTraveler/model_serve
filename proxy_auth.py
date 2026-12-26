@@ -131,6 +131,12 @@ class ProxyAuthenticator:
             return self._cached_key
         return self._lookup_keychain()
 
+    def resolve_token(self) -> Optional[str]:
+        """Return the configured secret token if auth is enabled, else None."""
+        if not self.enabled:
+            return None
+        return self._expected_key(allow_refresh=False)
+
     def verify(self, headers: Mapping[str, str]) -> tuple[bool, Optional[int]]:
         """Return (True, None) if allowed, or (False, status_code) if rejected."""
         if not self.enabled:

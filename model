@@ -15,6 +15,7 @@ Usage:
     ./model list [filter]          List Ollama models (optional filter)
     ./model list --size [filter]   List Ollama models, largest first
     ./model list --config [filter] List llama-swap model names and aliases from config (filter matches either)
+    ./model list --served [filter] List ALL live ms/ models across every backend (--all synonym)
     ./model names [filter]         Show llama-swap model names and aliases grouped by family
     ./model default [model|--clear] Show, set, or clear ms/default (active immediately, no restart)
     ./model show <filter>          Show full config for matching models
@@ -34,6 +35,7 @@ Examples:
     ./model list derestricted      # Filter Ollama models by name
     ./model list --size qwen       # Show qwen models, largest first
     ./model list --config gemma    # Show llama-swap names & aliases matching 'gemma'
+    ./model list --served neutrino # Show live ms/ models across all backends matching 'neutrino'
     ./model names gemma4           # Show grouped names & alias targets matching 'gemma4'
     ./model default ms/gemma4-26b-a4b-it-q4_k_m  # Point ms/default at your daily driver
     ./model show gemma3:12         # Show full config for matching models
@@ -53,6 +55,7 @@ from model_repair import ModelRepairer, RepairError
 from model_scan import (CLEAN, ModelScanner, OllamaModelFiles, ReviewedFindings, ScanCache, ScanResult, problems,
                         scan_ollama_models)
 from ollama_fixes import OllamaModelFixes
+from served_models import ServedModelsClient, ServedModelsError, format_served_models
 
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
@@ -686,6 +689,12 @@ def load_config() -> dict:
 
 def cmd_list(args: list[str]):
     """Handle list command with optional filter."""
+    if '--served' in args or '--all' in args:
+        remaining = [arg for arg in args if arg not in ('--served', '--all')]
+        filter_term = remaining[0] if remaining else None
+        cmd_list_served(filter_term)
+        return
+
     # Check for --config flag
     if args and args[0] == '--config':
         filter_term = args[1] if len(args) > 1 else None
@@ -696,6 +705,17 @@ def cmd_list(args: list[str]):
     remaining = [arg for arg in args if arg != '--size']
     filter_term = remaining[0] if remaining else None
     ollama_list(filter_term, sort_by_size)
+
+
+def cmd_list_served(filter_term: str = None):
+    """List all live ms/ models across llama-swap, Ollama, MLX, and remote backends."""
+    try:
+        entries = ServedModelsClient().list_models()
+    except ServedModelsError as exc:
+        print(f"Error: {exc}")
+        print("Is the server running? Start it with './model start' or use './model list --config'.")
+        sys.exit(1)
+    print(format_served_models(entries, filter_term))
 
 
 def _extract_ctx_size(model_config: dict) -> str:
