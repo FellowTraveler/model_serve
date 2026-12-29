@@ -11,10 +11,6 @@
 # bundled llama.cpp, which supports the same architectures (2026-11-30).
 ollama_only:
   - gemma4:12b
-  - gemma4:31b-it-q8_0
-  - gemma4:e2b
-  - gemma4:e4b
-  - gemma4:latest
   - medgemma2:26b
   - medgemma2:e4b
   - mistral-5-nano:latest

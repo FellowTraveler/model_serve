@@ -1,10 +1,6 @@
 models:
-  hf.co-unsloth-gpt-oss-20b-gguf-20.9b-q8_k_xl:
-    sampler_args: --temp 0.7 --top-p 0.95 --top-k 40 --repeat-penalty 1.1 --repeat-last-n 64
-    ctx_size: 65536
-    jinja: false
-  # gpt-oss-20b SOMbliterated (mradermacher static Q8_0) - Harmony model, same
-  # settings as the unsloth gpt-oss-20b entry above; registered in harmony_models.yaml
+  # gpt-oss-20b SOMbliterated (mradermacher static Q8_0) - Harmony model; registered in
+  # harmony_models.yaml.
   # Decensor: Heretic + SOM multi-directional (5 directions): refusals 3/100, KL 0.1166.
   # A/B tested vs p-e-w heretic-ara-v3 (tools/ab_eval.py, 2026-08-16): both 0/30
   # refusals, 10/10 capability, ~67-69 tok/s - but ara-v3 burned the whole thinking
@@ -39,11 +35,6 @@ models:
     ollama_model: "gemma4:12b"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 131072
-  gemma4-31b-it-q8_0:
-    backend: ollama
-    ollama_model: "gemma4:31b-it-q8_0"
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 131072
   # Google's official Gemma 4 26B-A4B QAT GGUF (standard format): one file that llama-swap,
   # LM Studio and Ollama all run. Thinking off and Google's samplers, like the routes above.
   # It replaced Ollama's own-format gemma4:26b-a4b-it-q4_K_M (2026-12-01): same answers on
@@ -53,17 +44,6 @@ models:
     aliases: [gemma4-26b-a4b-it-q4_k_m]
     jinja: true
     chat_template_kwargs: '{"enable_thinking": false}'
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 131072
-  # e4b and e2b, routed to Ollama under the names their GGUF metadata gives them.
-  gemma4-8.0b-q4_k_m:
-    backend: ollama
-    ollama_model: "gemma4:e4b"
-    sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
-    ctx_size: 131072
-  gemma4-5.1b-q4_k_m:
-    backend: ollama
-    ollama_model: "gemma4:e2b"
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 131072
   hf.co-mradermacher-glm-4.7-flash-derestricted-gguf-29.9b-q8_0:

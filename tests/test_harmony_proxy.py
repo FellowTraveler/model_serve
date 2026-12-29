@@ -59,12 +59,12 @@ class TestModelRouting:
     def test_ollama_model_name_mapping(self):
         """Configured model names should be translated to Ollama names."""
         # With ms/ prefix
-        mapped = get_ollama_model_name("ms/gemma4-31b-it-q8_0")
-        assert mapped == "gemma4:31b-it-q8_0"
+        mapped = get_ollama_model_name("ms/gemma4-12b")
+        assert mapped == "gemma4:12b"
 
         # Without ms/ prefix
-        mapped = get_ollama_model_name("gemma4-31b-it-q8_0")
-        assert mapped == "gemma4:31b-it-q8_0"
+        mapped = get_ollama_model_name("gemma4-12b")
+        assert mapped == "gemma4:12b"
 
         # Unknown model returns original
         mapped = get_ollama_model_name("ms/some-unknown-model")
@@ -72,12 +72,12 @@ class TestModelRouting:
 
     def test_model_ctx_size_from_config(self):
         """Context size should be read from custom_models.yaml."""
-        # GPT-OSS 20B (unsloth) has ctx_size: 65536 in config
-        ctx = get_model_ctx_size("ms/hf.co-unsloth-gpt-oss-20b-gguf-20.9b-q8_k_xl")
+        # GPT-OSS 20B (SOMbliterated) has ctx_size: 65536 in config
+        ctx = get_model_ctx_size("ms/hf.co-mradermacher-gpt-oss-20b-sombliterated-gguf-20.9b-q8_0")
         assert ctx == 65536
 
         # Without prefix
-        ctx = get_model_ctx_size("hf.co-unsloth-gpt-oss-20b-gguf-20.9b-q8_k_xl")
+        ctx = get_model_ctx_size("hf.co-mradermacher-gpt-oss-20b-sombliterated-gguf-20.9b-q8_0")
         assert ctx == 65536
 
     def test_model_ctx_size_default(self):
@@ -87,8 +87,8 @@ class TestModelRouting:
 
     def test_sampler_options_from_config(self):
         """Sampler args should be parsed from custom_models.yaml."""
-        # GPT-OSS 20B (unsloth) has all sampler args explicitly configured
-        opts = get_model_sampler_options("ms/hf.co-unsloth-gpt-oss-20b-gguf-20.9b-q8_k_xl")
+        # GPT-OSS 20B (SOMbliterated) has all sampler args explicitly configured
+        opts = get_model_sampler_options("ms/hf.co-mradermacher-gpt-oss-20b-sombliterated-gguf-20.9b-q8_0")
         assert opts.get("temperature") == 0.7
         assert opts.get("top_p") == 0.95
         assert opts.get("top_k") == 40

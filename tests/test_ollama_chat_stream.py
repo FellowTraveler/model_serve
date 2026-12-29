@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 import harmony_proxy
 
-OLLAMA_ROUTED_MODEL = "ms/gemma4-31b-it-q8_0"  # an Ollama-routed model with Google samplers
+OLLAMA_ROUTED_MODEL = "ms/gemma4-12b"  # an Ollama-routed model with Google samplers
 TOOLS = [{"type": "function", "function": {"name": "search_email", "parameters": {"type": "object"}}}]
 
 
