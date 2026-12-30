@@ -1,32 +1,36 @@
 # Model Serve
 
-A wrapper around [llama-swap](https://github.com/mostlygeek/llama-swap) that manages Ollama models on a single OpenAI-compatible API endpoint. Designed for users who want to serve multiple models simultaneously without duplicate storage, with access to advanced sampler settings like min-p and top-n-sigma (top-σ). Automatically symlinks Ollama models into LM Studio's models folder (or any directory you configure).
+A local AI model gateway built around [llama-swap](https://github.com/mostlygeek/llama-swap) that unifies **llama.cpp**, **Ollama**, **MLX**, **custom OpenAI-compatible runtimes** (like Fermion Neutrino-2), **LM Studio**, and **remote OpenAI-compatible servers** behind a single OpenAI-compatible API port (`5846`).
+
+Designed for users who want to serve many models without duplicate disk storage, keep RAM usage predictable across apps via a shared `ms/default` alias, security-scan every GGUF before it runs, and control per-model samplers, vision projectors, and thinking budgets.
 
 Works on **macOS** (Intel and Apple Silicon) and **Linux**.
 
 ## Why This Exists
 
-**No Duplicate Models** - If you use both Ollama and LM Studio, you don't want two copies of every model. This project syncs Ollama models to a shared directory via symlinks.
+**One Shared Default (`ms/default`)** - Point all your apps (editors, coding agents, email clients, web UIs) at `ms/default` so they share one loaded model instead of fighting over RAM. Switch it anytime with `./model default <name>` (takes effect immediately, no restart).
 
-**Single API Port** - Serve all your models on one port. Simplifies client code (agents, web apps). Just specify the model name in the API request.
+**No Duplicate Models** - Store each model file once. Ollama blobs are symlinked into LM Studio's models folder so Ollama, `llama-server`, and LM Studio share the exact same bytes on disk.
 
-**On-Demand Loading** - Models load on first request and stay loaded until idle timeout or memory pressure. Large models (120B+) don't reload on every request.
+**Single API Port Across Every Backend** - Connect every client to `http://127.0.0.1:5846/v1`. Whether a model runs via `llama-server`, Ollama, MLX, a custom runtime, LM Studio, or a remote GPU box, the client just passes the `ms/...` model ID.
 
-**Pressure-Aware Unloading** - TTL-based unloading isn't enough. When memory is high, automatically unload idle models to prevent OOM.
+**On-Demand Loading & Busy-Aware Pressure Unloading** - Models load on first request and stay warm until idle TTL or memory pressure. The unloader checks live `llama-server` `/metrics` so in-flight and queued requests are never killed mid-generation.
 
-**Advanced Sampling** - Per-model control of min-p, top-n-sigma (top-σ), temperature, etc. Different tasks benefit from different sampling behavior.
+**Security Scanning Before Execution** - Every GGUF is scanned with [gguf-radar](https://github.com/Root0ne/gguf-radar) before linking to catch hidden payloads and poisoned chat templates, with built-in quarantine and `./model repair`.
 
 ## Features
 
-- **Single API endpoint** - All models accessible via one port (OpenAI-compatible)
-- **GPT-OSS Harmony support** - Automatic Harmony encoding/decoding for GPT-OSS models, including tool calls
-- **MXFP4 model support** - Models with MXFP4 quantization automatically route to Ollama (llama.cpp doesn't support MXFP4)
-- **Embeddings support** - Embedding models (containing "embed" in name) route to Ollama for vector generation
-- **On-demand loading** - Models load when first requested, not at startup
-- **LRU-based auto-unload** - Models unload after idle timeout (TTL) or memory pressure, with least-recently-used priority
-- **Ollama integration** - Pull/remove models with automatic config sync
-- **LM Studio integration** - (Optional) Ollama models are symlinked into LM Studio
-- **Advanced samplers** - Per-model min-p, top-n-sigma (top-σ), temperature, ctx_size
+- **Unified OpenAI-compatible gateway** - One port (`5846`) serving `llama-swap` (`llama-server`), Ollama, MLX (`mlx_lm.server`), LM Studio, custom runtimes (`cmd:` / `server_bin:`), and remote LAN/cloud OpenAI-compatible servers
+- **Shared `ms/default` alias** - Hot-reloaded from `.env` via `./model default`; works across every local and remote backend with zero restarts
+- **Zero-duplicate storage** - Symlinks Ollama blobs into LM Studio (including `--mmproj` vision projectors) so models are never stored twice
+- **Multimodal vision (`--mmproj`)** - Attach vision projector GGUFs per model so `llama-server` handles text + images on the same loaded instance
+- **Live cross-backend discovery** - `./model list --served --size` lists every live `ms/` model across all backends with disk size, context window, and alias targets
+- **Automatic GGUF security scanning** - `gguf-radar` scans every pulled/synced model before linking, quarantines suspicious files, and supports `./model repair`
+- **Reasoning & thinking control** - Per-model `--reasoning-budget` caps, `--chat-template-kwargs`, and non-thinking `-fast` variants to prevent runaway CoT
+- **GPT-OSS Harmony, MXFP4, & Embeddings** - Automatic Harmony encoding/decoding (with tool calls), transparent Ollama routing for MXFP4/Ollama-only formats and `/v1/embeddings`
+- **Busy-aware LRU auto-unloading** - Unloads idle models by TTL or memory pressure without interrupting active or queued requests
+- **Optional Keychain authentication** - Opt-in Bearer / `x-api-key` auth backed by macOS Keychain (or env var on Linux) for both client access and remote upstream backends
+- **Advanced per-model samplers & aliases** - Fine-tune min-p, top-n-sigma (top-σ), KV cache types, custom chat templates, and zero-reload aliases per model
 
 ## Prerequisites
 
@@ -98,12 +102,13 @@ The Harmony proxy listens on port 5846 by default - this is the client-facing en
 # Rebuild a quarantined model from a gguf-radar sanitized copy, then release it (asks first)
 ./model repair <name> [--template original.jinja | --strip-template]
 
-# Remove a model
+# Remove a model (or bulk-remove matching a filter, with confirmation)
 ./model rm gemma3:27b
+./model rm --filter gemma3
 
-# List Ollama models (with optional filter)
+# List Ollama models (with optional --size sorting and filter)
 ./model list
-./model list qwen
+./model list --size qwen
 
 # List llama-swap model names and configured aliases from config
 ./model list --config
@@ -135,7 +140,7 @@ The Harmony proxy listens on port 5846 by default - this is the client-facing en
 ./model run gemma3:12b
 ```
 
-**Finding model names:** Ollama model names (e.g., `gemma3:1b-it-qat`) don't always match llama-swap names (e.g., `gemma3:999.89m-q4_0`) because llama-swap uses the actual GGUF file metadata. Use `./model names` or `./model list --config` to find the correct names for API requests and `custom_models.yaml`.
+**Finding model names:** Ollama model names don't always match the served `ms/` IDs (and non-Ollama models like MLX, custom runtimes, or remote servers don't appear in `ollama list` at all). Use `./model list --served` (or `./model list --served --size`) to see every live `ms/` model ID across all backends, or `./model names` / `./model list --config` for `llama-swap` config names.
 
 The `stats` command shows all loaded models with context size, slots, state, and system memory:
 ```
@@ -155,10 +160,10 @@ System Memory: 65.2% used (83.5GB / 128.0GB)
 Connect to port 5846 (Harmony proxy) for all models. The proxy handles Harmony encoding/decoding for GPT-OSS models automatically and passes through all other models unchanged.
 
 ```bash
-# Chat completion (OpenAI-compatible) - works with any model
+# Chat completion (OpenAI-compatible) - use ms/default or any served ms/ model ID
 curl http://127.0.0.1:5846/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model": "ms/gemma3:12.2b-q8_0", "messages": [{"role": "user", "content": "Hello"}]}'
+  -d '{"model": "ms/default", "messages": [{"role": "user", "content": "Hello"}]}'
 
 # GPT-OSS models work the same way - Harmony handled automatically
 # Tool calls are fully supported for agentic workflows
@@ -328,13 +333,18 @@ models:
 ```
 
 Available settings:
-- `sampler_args`: Additional args appended to llama-server command
+- `sampler_args`: Additional args appended to `llama-server` command (e.g. samplers, `--reasoning-budget`, `--cache-type-k q8_0`, `--override-kv`)
 - `ctx_size`: Context size (overrides auto-estimated value based on model size)
 - `ttl`: Custom idle timeout in seconds
-- `base_model`: Create an alias pointing to another model's file (same GGUF, different settings)
-- `cmd`: Full command override (use `${MODEL_PATH}` and `${PORT}` placeholders)
-- `backend`: Route to different backend - `llama_swap` (default), `ollama`, or `lm_studio`
-- `lm_studio_model`: Model identifier for LM Studio backend (if different from model name)
+- `aliases`: Extra `ms/` names served by the **same** loaded process (no reload; shown in `/v1/models` and `./model list --served`)
+- `base_model`: Create a separate preset pointing to another model's GGUF file (same file on disk, different settings/process)
+- `mmproj`: Vision projector GGUF path to enable multimodal image input via `--mmproj` (relative paths resolve against the repo directory; see `mmproj/README.md`)
+- `jinja`: Explicitly enable (`true`) or disable (`false`) `--jinja` tool-calling/template parsing
+- `chat_template_kwargs` / `chat_template_file`: Pass `--chat-template-kwargs` (e.g. `'{"enable_thinking": false}'`) or a custom Jinja template file
+- `server_bin`: Per-model alternate `llama-server` binary (e.g. `bin/llama-server-dory` for architectures awaiting upstream `llama.cpp` merge; relative paths resolve against the repo directory)
+- `cmd`: Full command override for custom OpenAI-compatible runtimes (supports `${SCRIPT_DIR}`, `${MODEL_PATH}`, and `${PORT}` placeholders)
+- `backend`: Route to a different backend - `llama_swap` (default), `ollama`, `mlx`, or `lm_studio`
+- `ollama_model` / `mlx_model` / `lm_studio_model`: Upstream model identifier for non-`llama_swap` backends
 
 **LM Studio backend setup:**
 
@@ -456,39 +466,48 @@ The cron job runs `./model start` hourly. If the server is already running, it e
 ## How It Works
 
 1. **Ollama** downloads and manages model files (stored as blobs)
-2. **lm-studio-ollama-bridge** (bundled) creates symlinks in `MODELS_DIR` pointing to Ollama blobs
-3. **generate_config.py** scans `MODELS_DIR` for GGUF files, merges custom settings, creates `config.yaml`
-4. **harmony_proxy.py** receives all API requests on port 5846:
-   - GPT-OSS models: Harmony encoding/decoding with tool call support
-   - MXFP4 models: Routes to Ollama (llama.cpp doesn't support MXFP4)
-   - Other models: Passes through to llama-swap unchanged
-5. **llama-swap** routes requests to the right model, spawning llama-server instances on demand
-6. **pressure_unloader.py** monitors memory and unloads idle models using LRU (least recently used) strategy across both llama-swap and Ollama backends
-7. **sync_loop.sh** periodically re-syncs models and restarts llama-swap if config changed
+2. **model_scan.py** security-scans new Ollama GGUFs with `gguf-radar` and quarantines suspicious files before linking
+3. **lm-studio-ollama-bridge** (bundled) creates symlinks in `MODELS_DIR` pointing to verified Ollama blobs
+4. **generate_config.py** scans `MODELS_DIR` for GGUF files, merges `custom_models.yaml` (samplers, aliases, `mmproj`, `server_bin`, custom `cmd` runtimes), and writes `config.yaml`
+5. **harmony_proxy.py** receives all API requests on port 5846:
+   - Optional Bearer / `x-api-key` auth (`proxy_auth.py`)
+   - Resolves `ms/default` (`default_model.py`) before routing
+   - Routes Ollama-only, MXFP4, embedding, MLX, LM Studio, and remote backend (`remote_backends.py`) models to their respective servers
+   - Applies Harmony encoding/decoding (with tool calls) for GPT-OSS models
+   - Forwards standard GGUF and custom-runtime models to `llama-swap`
+6. **llama-swap** spawns `llama-server` (or custom OpenAI-compatible runtimes) on demand
+7. **pressure_unloader.py** monitors memory and unloads idle models using LRU across `llama-swap` and Ollama, checking `llama-server` `/metrics` so busy/queued requests are never interrupted
+8. **sync_loop.sh** periodically re-syncs models and reloads `llama-swap` when config changes
 
 ## File Structure
 
 ```
 model_serve/
-├── model                      # Main CLI (pull, rm, list, sync, stats, start, stop, status)
+├── model                      # Main CLI (pull, rm, list, names, default, scan, repair, sync, stats, start/stop)
 ├── start.sh                   # Start the server stack
 ├── stop.sh                    # Stop all services
 ├── status.sh                  # Check running status
-├── install.sh                 # Install dependencies
+├── install.sh                 # Install dependencies (including uv venv + gguf-radar)
 ├── setup_service.sh           # Install as system service (launchd/systemd)
 ├── setup_cron.sh              # Cron-based keep-alive (fallback)
-├── harmony_proxy.py           # Client-facing proxy (Harmony, MXFP4 routing, tool calls)
+├── harmony_proxy.py           # Client-facing proxy (routing, Harmony, tool calls, streaming)
 ├── default_model.py           # Proxy-level ms/default alias (DEFAULT_MODEL in .env)
 ├── remote_backends.py         # Generic remote OpenAI-compatible backends + Keychain auth
 ├── proxy_auth.py              # Optional Bearer / x-api-key authentication middleware
+├── served_models.py           # Live /v1/models client, disk size + CTX resolver, table formatter
+├── model_scan.py              # gguf-radar security scanner and scan cache
+├── model_repair.py            # Quarantine repair via gguf-radar sanitize
 ├── generate_config.py         # Discover models → config.yaml
 ├── sync_bridge.sh             # Sync wrapper with PATH setup (used by sync_loop.sh)
 ├── sync_loop.sh               # Periodic sync loop (used by start.sh)
-├── pressure_unloader.py       # LRU-based memory pressure monitor (llama-swap + Ollama)
+├── pressure_unloader.py       # Busy-aware LRU memory pressure monitor (llama-swap + Ollama)
+├── custom_models.yaml         # Per-model samplers, aliases, vision mmproj, backends, custom runtimes
+├── bridge_exclude.yaml        # Ollama-only and quarantined models excluded from LM Studio linking
 ├── harmony_models.yaml        # List of models requiring Harmony encoding
+├── mmproj/                    # Vision projector GGUFs / symlinks (git-ignored) + README.md
+├── ollama_fixes/              # Repo-stored Modelfile fixes re-applied after ollama pull
 ├── lm-studio-ollama-bridge/   # Submodule: Ollama-LM Studio sync tool
 ├── config.yaml                # Auto-generated llama-swap config (git-ignored)
-├── custom_models.yaml         # Your custom model settings
 ├── remote_backends.yaml.example # Template for remote_backends.yaml (git-ignored)
 ├── .env.example               # Environment template
 └── .env                       # Your local config (git-ignored)
