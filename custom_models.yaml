@@ -43,6 +43,7 @@ models:
   hf.co-google-gemma-4-26b-a4b-it-qat-q4_0-gguf-25.2b-latest:
     aliases: [gemma4-26b-a4b-it-q4_k_m]
     jinja: true
+    mmproj: mmproj/gemma-4-26B-it-mmproj.gguf
     chat_template_kwargs: '{"enable_thinking": false}'
     sampler_args: --temp 1.0 --top-p 0.95 --top-k 64
     ctx_size: 131072

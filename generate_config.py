@@ -156,6 +156,15 @@ def load_custom_models(script_dir: Path) -> dict:
         return {}
 
 
+def resolve_repo_path(raw_path: str, script_dir: Path | None = None) -> str:
+    """Resolve a relative repo path without dereferencing symlinks."""
+    expanded = os.path.expanduser(str(raw_path))
+    if os.path.isabs(expanded):
+        return expanded
+    base_dir = script_dir if script_dir is not None else Path(__file__).parent
+    return os.path.abspath(os.path.join(str(base_dir), expanded))
+
+
 def resolve_server_bin(custom: dict | None, script_dir: Path | None = None) -> str:
     """Resolve optional per-model llama-server binary (relative paths resolve to script_dir)."""
     if not custom or not custom.get('server_bin'):
@@ -241,7 +250,8 @@ def generate_config(models: list[tuple[str, str, str]], config: dict, custom_mod
 
                 # Allow multimodal projector (enables vision for models with a separate mmproj GGUF)
                 if 'mmproj' in custom:
-                    model_config['cmd'] = f"{model_config['cmd']} --mmproj {custom['mmproj']}"
+                    mmproj_path = resolve_repo_path(custom['mmproj'])
+                    model_config['cmd'] = f"{model_config['cmd']} --mmproj {mmproj_path}"
 
                 # Allow chat template kwargs (for thinking model control)
                 if 'chat_template_kwargs' in custom:
@@ -304,7 +314,8 @@ def generate_config(models: list[tuple[str, str, str]], config: dict, custom_mod
 
             # Allow multimodal projector (enables vision for models with a separate mmproj GGUF)
             if 'mmproj' in custom:
-                cmd = f"{cmd} --mmproj {custom['mmproj']}"
+                mmproj_path = resolve_repo_path(custom['mmproj'])
+                cmd = f"{cmd} --mmproj {mmproj_path}"
 
             # Allow chat template kwargs (for thinking model control)
             if 'chat_template_kwargs' in custom:

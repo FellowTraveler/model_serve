@@ -114,3 +114,25 @@ class TestCustomCmdEntry(unittest.TestCase):
             f'{repo_dir}/bin/fermion serve neutrino-2 --host 127.0.0.1 --port ${{PORT}}',
         )
         self.assertEqual(entry['aliases'], [f'{prefix}neutrino2'])
+
+
+class TestRelativeMmproj(unittest.TestCase):
+    """Relative `mmproj:` paths resolve against the repo directory."""
+
+    def test_relative_mmproj_path_resolves(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            config = get_config()
+        models = [('gemma-4-26b-qat', '/m/gemma-4.gguf', '/blobs/a')]
+        custom = {
+            'gemma-4-26b-qat': {
+                'mmproj': 'mmproj/gemma-4-26B-it-mmproj.gguf',
+                'ctx_size': 131072,
+            },
+        }
+        generated = generate_config(models, config, custom)
+        prefix = config['model_prefix']
+        expected = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), '..', 'mmproj', 'gemma-4-26B-it-mmproj.gguf')
+        )
+        cmd = generated['models'][f'{prefix}gemma-4-26b-qat']['cmd']
+        self.assertIn(f'--mmproj {expected}', cmd)
